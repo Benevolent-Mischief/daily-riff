@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Portrait capture experiment · checks</title>
+  <style>
+    body { max-width: 70ch; margin: 2rem auto; padding: 0 1rem; font: 16px/1.5 system-ui, sans-serif; }
+    code { overflow-wrap: anywhere; }
+    table { border-collapse: collapse; }
+    th, td { border: 1px solid; padding: .4rem; text-align: left; vertical-align: top; }
+  </style>
+</head>
+<body>
+<h1>Portrait capture experiment · checks</h1>
+<p><a href="./">Open the experiment</a>. This is a fixed-fixture test, not the finished deck. The parent issue remains open; review, publication and real-device acceptance are separate steps.</p>
+
+<h2>Local browser checks · 29 December 2026</h2>
+<p>Tested application commit: <code>85219e1fdbc83af993ae577c84b50332afd56d5f</code>. Browser: headless Google Chrome/Chromium 158.0.8127.88 on Linux, as reported by browser client hints. These are desktop viewport checks, not iPhone Safari or Android Chrome device tests.</p>
+<p>These original checks did not verify categories: both fixtures incorrectly displayed REFLECTION at this revision. See the remediation checks below.</p>
+<p>Commands used from this checkout:</p>
+<pre><code>git rev-parse HEAD
+google-chrome --version
+python3 --version
+python3 -m http.server 8765 --bind 127.0.0.1 --directory /home/runner/work/daily-riff/daily-riff/docs</code></pre>
+<p>Python 3.12.3 served the page at <code>http://127.0.0.1:8765/</code>. Using the existing Playwright browser tools, set each viewport with <code>page.setViewportSize({width, height})</code>; select each fixture and click Show, inspect the selected cell before 1.5 seconds and the full prompt afterward, change the selector and click Replay. Check frame and text bounding rectangles, scene overflow and control position. Inspect the accessibility snapshot, browser console and network requests. A screenshot of the Who reveal was also inspected at 360×640.</p>
+<table>
+  <thead><tr><th>Viewport</th><th>Who</th><th>Joy</th><th>Finding</th></tr></thead>
+  <tbody>
+    <tr><td>320×568</td><td>Correct highlight, full prompt, replay</td><td>Correct highlight, full prompt, replay</td><td>No measured prompt or board-cell clipping; prompt side margins at least 49 CSS px.</td></tr>
+    <tr><td>390×844</td><td>Correct highlight, full prompt, replay</td><td>Correct highlight, full prompt, replay</td><td>No measured reveal overflow; prompt side margins at least 61 CSS px.</td></tr>
+    <tr><td>360×640, narrow Android-sized viewport</td><td>Correct highlight, full prompt, replay</td><td>Correct highlight, full prompt, replay</td><td>No measured reveal overflow; prompt side margins at least 56 CSS px. Actual Android Chrome is untested.</td></tr>
+  </tbody>
+</table>
+<p>At all three sizes the frame measured 9:16, controls were outside it, and the badge was hidden during the reveal. On the normal board the badge was outside the frame. The board showed Who at 752 ms and the reveal was visible at 1602 ms; cancelling a highlight returned to the board without a late reveal. No incorrect highlight or prompt clipping was found in these checks.</p>
+<p>Space activated Show; Escape focused Return to board; Enter activated it. A simulated reduced-motion media-query result revealed immediately. A mutation observer saw one nonempty status update per reveal and per replay. Actual assistive-technology speech, touch input and real device reduced-motion settings were not tested. No audio or video element is present.</p>
+<p><strong>UX and quality limitations:</strong> The test relies on scrolling to the frame and cropping manually; browser chrome, overlays, legibility in a recording, and trimming effort cannot be judged from viewport measurements. The frame is smaller than the viewport and must be cropped precisely. If text is obscured or trimming is impractical, record the failure and revisit framing or export before visual polish.</p>
+<p><strong>Security:</strong> The local browser requested only the page and its local badge; no console errors were observed. The experiment has no external service, upload, storage or dependency. This check does not establish hosted runtime isolation; the owner accepted that residual risk for this assignment only.</p>
+
+<h2>Category remediation checks · 29 December 2026</h2>
+<p>Tested application commit: <code>a10a2764d47fad5ac9c46d94826aeedf48f75934</code>. Headless Google Chrome/Chromium 158.0.8127.88 on Linux, served locally with Python and exercised using the existing Playwright browser tools. At each viewport, the check selected each fixture, clicked Show, inspected its highlight and reveal after 1.6 seconds, changed the selector to the other fixture and clicked Replay.</p>
+<table>
+  <thead><tr><th>Viewport</th><th>Who → select Joy → replay</th><th>Joy → select Who → replay</th></tr></thead>
+  <tbody>
+    <tr><td>320×568</td><td>Pass: CONNECTION and “Someone who changed my perspective” on both reveals</td><td>Pass: PLAYFULNESS and “A completely irrational enthusiasm” on both reveals</td></tr>
+    <tr><td>360×640</td><td>Pass: CONNECTION and “Someone who changed my perspective” on both reveals</td><td>Pass: PLAYFULNESS and “A completely irrational enthusiasm” on both reveals</td></tr>
+    <tr><td>390×844</td><td>Pass: CONNECTION and “Someone who changed my perspective” on both reveals</td><td>Pass: PLAYFULNESS and “A completely irrational enthusiasm” on both reveals</td></tr>
+  </tbody>
+</table>
+<p>In each case the highlight and status text also matched the replayed fixture, and the category bounding box was within the frame. Cancelling a timed highlight did not cause a late reveal. A simulated reduced-motion result immediately showed and replayed Joy with its category and prompt; no browser console messages were observed.</p>
+<p>These are scripted desktop viewport checks, not real touch, assistive-technology speech, iPhone Safari recording, cropping or Edits import tests. Bounding-box checks do not establish recording legibility. Real-device acceptance remains pending.</p>
+
+<h2>Owner acceptance · pending review and Pages publication</h2>
+<ol>
+  <li>On iPhone Safari, open the published revision in portrait. Select Who, start screen recording, show the reveal, hold the full prompt for at least three seconds and stop. Record speech separately.</li>
+  <li>Trim the recording, crop to the inner 9:16 frame, and import it into Edits before the spoken clip. Inspect playback for full text, platform overlay margins, browser chrome and notifications.</li>
+  <li>Repeat with replay and confirm the same prompt, then repeat the process for Joy. Keep all footage private; do not upload it as evidence.</li>
+  <li>Record device, iOS and Safari versions, Edits version, published revision, elapsed time, clipping or highlight defects, and pass/fail verdict below. Report a failed or impractical trim before proceeding.</li>
+</ol>
+<p><strong>Record:</strong> Device: pending · iOS: pending · Safari: pending · Edits: pending · Published revision: pending · Date and elapsed time: pending · Who / replay verdict: pending · Joy / replay verdict: pending · Text, overlay margins, browser chrome and trimming findings: pending · Overall verdict: not tested.</p>
+</body>
+</html>
