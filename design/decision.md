@@ -8,7 +8,7 @@ A static HTML, CSS and JavaScript application needs only a host serving static f
 
 Bundle immutable ID, category, hint and text records. Store one versioned localStorage snapshot with ordered draw IDs, cycle start index and pending reveal ID. Validate the schema, membership, cycle uniqueness and pending result on load. Derive eligible IDs by subtracting this cycle's draws. Lock immediately, select one uniform random index, save once before animating and finish on that cell after 1.5 seconds. Reload restores a pending result. Dismissal clears only the pending ID. Exhaustion offers replay or confirmed new cycle. Warn before replacing invalid data. If saving fails, show a session-only warning and keep the current deck in memory.
 
-Use a cream, violet and pink board with a tilted lime highlight. Pair colour with shape and a spoken result. Use native buttons, Enter/Space, visible focus and a live region. Hold the reveal until dismissal. In capture mode hide controls inside the crop, tap to restore them and support Escape. Replay reconstructs the prior board and lands on the saved ID without sampling again.
+Use midnight (#0A0A12), violet (#7C3AED), pink (#EC4899) and cyan (#22D3EE). Tilt the cyan selection. Place the supplied Made by Benevolent Mischief badge below the draw action on the board. Hide it for capture and replay to keep clips watermark-free. Pair colour with shape and a spoken result. Use native buttons, Enter/Space, visible focus and a live region. Hold the reveal until dismissal. In capture mode hide controls inside the crop, tap to restore them and support Escape. Replay reconstructs the prior board and lands on the saved ID without sampling again.
 
 ## Capture experiment · untested
 
