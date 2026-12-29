@@ -15,6 +15,11 @@
 <h1>Portrait capture experiment · checks</h1>
 <p><a href="./">Open the experiment</a>. This is a fixed-fixture test, not the finished deck. The parent issue remains open; review, publication and real-device acceptance are separate steps.</p>
 
+<h2>Full-screen revision · owner check</h2>
+<p>Use the Who or Joy selector, then tap Draw a riff. Watch the highlight travel across the board and settle on the chosen tile. The prompt stays up until you tap anywhere or press Escape. Change the selector and tap Replay to repeat the previous draw. With Reduce Motion on, the prompt appears immediately.</p>
+<p>In Safari use Share → Add to Home Screen, enable Open as Web App and launch from that icon to avoid the browser toolbar. Check the status bar, home indicator and final 9:16 crop on the actual phone. The background fills the viewport. There is no fixed crop box.</p>
+<h2>Historical checks for the original framed layout</h2>
+<p>The two reports below describe earlier commits. The new full-screen animation requires fresh device acceptance.</p>
 <h2>Local browser checks · 29 December 2026</h2>
 <p>Tested application commit: <code>85219e1fdbc83af993ae577c84b50332afd56d5f</code>. Browser: headless Google Chrome/Chromium 158.0.8127.88 on Linux, as reported by browser client hints. These are desktop viewport checks, not iPhone Safari or Android Chrome device tests.</p>
 <p>These original checks did not verify categories: both fixtures incorrectly displayed REFLECTION at this revision. See the remediation checks below.</p>
@@ -53,7 +58,7 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory /home/runner/work/daily
 <h2>Owner acceptance · pending review and Pages publication</h2>
 <ol>
   <li>On iPhone Safari, open the published revision in portrait. Select Who, start screen recording, show the reveal, hold the full prompt for at least three seconds and stop. Record speech separately.</li>
-  <li>Trim the recording, crop to the inner 9:16 frame, and import it into Edits before the spoken clip. Inspect playback for full text, platform overlay margins, browser chrome and notifications.</li>
+  <li>Trim the recording, crop to 9:16 if needed, and import it into Edits before the spoken clip. Inspect playback for full text, platform overlay margins, browser chrome and notifications.</li>
   <li>Repeat with replay and confirm the same prompt, then repeat the process for Joy. Keep all footage private; do not upload it as evidence.</li>
   <li>Record device, iOS and Safari versions, Edits version, published revision, elapsed time, clipping or highlight defects, and pass/fail verdict below. Report a failed or impractical trim before proceeding.</li>
 </ol>
