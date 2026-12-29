@@ -55,7 +55,7 @@
     </section>
     <section class="scene reveal" id="reveal" aria-label="Prompt reveal" hidden>
       <p class="logo">The Daily Riff <b>✦</b></p>
-      <em>REFLECTION</em>
+      <em id="category"></em>
       <h2 id="prompt"></h2>
       <strong aria-hidden="true">✦</strong>
     </section>
@@ -76,8 +76,8 @@
 </main>
 <script>
   const cases = {
-    who: 'Someone who changed my perspective',
-    joy: 'A completely irrational enthusiasm'
+    who: { category: 'CONNECTION', prompt: 'Someone who changed my perspective' },
+    joy: { category: 'PLAYFULNESS', prompt: 'A completely irrational enthusiasm' }
   };
   const board = document.getElementById('board');
   const reveal = document.getElementById('reveal');
@@ -88,6 +88,7 @@
   const replay = document.getElementById('replay');
   const back = document.getElementById('back');
   const badge = document.getElementById('badge');
+  const category = document.getElementById('category');
   const prompt = document.getElementById('prompt');
   const announcement = document.getElementById('announcement');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -121,14 +122,16 @@
     frame.scrollIntoView({ block: 'center', behavior: 'instant' });
 
     function finish() {
-      prompt.textContent = cases[caseId];
+      const selectedCase = cases[caseId];
+      category.textContent = selectedCase.category;
+      prompt.textContent = selectedCase.prompt;
       board.hidden = true;
       reveal.hidden = false;
       draw.disabled = false;
       replay.disabled = false;
       fixture.disabled = false;
       announcementTimer = setTimeout(() => {
-        announcement.textContent = caseId === 'who' ? 'Who: ' + cases[caseId] : 'Joy: ' + cases[caseId];
+        announcement.textContent = (caseId === 'who' ? 'Who: ' : 'Joy: ') + selectedCase.prompt;
       }, 50);
     }
 
