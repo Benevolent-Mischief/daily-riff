@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Daily Riff · Capture experiment</title>
+  <style>
+    :root { color-scheme: dark; --ink: #0a0a12; --violet: #7c3aed; --pink: #ec4899; --cyan: #22d3ee; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #15151f; color: white; font: 700 16px Arial, sans-serif; }
+    main { width: min(100%, 430px); margin: auto; padding: 12px; }
+    .notice { margin: 0 0 12px; font-size: 14px; line-height: 1.4; }
+    .frame { width: min(100%, 370px, (100svh - 24px) * 9 / 16); aspect-ratio: 9 / 16; margin: auto; container-type: inline-size; }
+    .scene { width: 100%; height: 100%; position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 4%; text-align: center; background: radial-gradient(ellipse at 100% 45%, #7c3aed66, transparent 60%), radial-gradient(ellipse at 0 70%, #ec489939, transparent 50%), var(--ink); }
+    .logo { font: italic 1000 13cqw/.94 Arial, sans-serif; letter-spacing: -1cqw; margin: 0; transform: rotate(-5deg); text-shadow: 0 1cqw var(--pink); }
+    .logo small { display: block; font-size: 4cqw; letter-spacing: .5cqw; }
+    .logo b { color: var(--cyan); }
+    .deck-label { margin: 6cqw 1cqw 3cqw; text-align: left; font-size: 3.6cqw; }
+    .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1.25cqw; }
+    .cell { display: grid; place-items: center; aspect-ratio: 1; border-radius: 3cqw; background: white; color: var(--ink); font-size: 3.75cqw; letter-spacing: -.16cqw; }
+    .cell:nth-child(4n) { background: var(--pink); }
+    .cell:nth-child(4n + 2) { background: var(--violet); color: white; }
+    .cell.selected { background: var(--cyan); color: var(--ink); transform: rotate(-7deg); outline: .7cqw solid white; outline-offset: .35cqw; position: relative; z-index: 1; }
+    .reveal { padding: 10%; background: radial-gradient(#0a0a1233 .8px, transparent 1px) 0 0 / 4px 4px, linear-gradient(170deg, var(--ink) 20%, #35136d 57%, var(--violet) 68%, var(--pink) 79%, var(--cyan) 93%); }
+    .reveal .logo { position: absolute; top: 13%; left: 0; width: 100%; font-size: 7cqw; letter-spacing: -.4cqw; text-shadow: none; }
+    .reveal h2 { font-size: 11cqw; line-height: .98; letter-spacing: -.72cqw; margin: 8cqw 0; overflow-wrap: anywhere; }
+    .reveal em { align-self: center; background: var(--cyan); color: var(--ink); padding: 2cqw 5cqw; border-radius: 10cqw; transform: rotate(-6deg); font-size: 4cqw; }
+    .reveal strong { font-size: 18cqw; transform: rotate(12deg); }
+    [hidden] { display: none !important; }
+    .controls { display: grid; gap: 10px; margin: 18px auto; max-width: 370px; }
+    select, button { width: 100%; min-height: 44px; padding: 10px; border: 2px solid white; border-radius: 12px; font: inherit; }
+    select { background: #242431; color: white; }
+    button { background: var(--cyan); color: var(--ink); cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    :focus-visible { outline: 3px solid var(--pink); outline-offset: 3px; }
+    .badge { display: block; width: min(55%, 190px); margin: 16px auto; }
+    .help { margin: 0; font-size: 14px; line-height: 1.4; font-weight: 400; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  </style>
+</head>
+<body>
+<main>
+  <p class="notice">Capture experiment · fixed test cases, not the finished deck. Crop to the 9:16 frame below.</p>
+  <div class="frame" id="frame">
+    <section class="scene" id="board" aria-label="Prompt board">
+      <h1 class="logo"><small>THE DAILY</small>Riff<b>✦</b></h1>
+      <p class="deck-label">THE ORIGINAL DECK</p>
+      <div class="grid">
+        <span class="cell">Find</span><span class="cell">Shift</span><span class="cell">Dare</span><span class="cell">Hill</span><span class="cell">Win</span>
+        <span class="cell">Build</span><span class="cell">Advice</span><span class="cell">Doubt</span><span class="cell">Myth</span><span class="cell">Hero</span>
+        <span class="cell">Flop</span><span class="cell">Habit</span><span class="cell">Oops</span><span class="cell">Why</span><span class="cell">Later</span>
+        <span class="cell">Hype</span><span class="cell" id="who">Who</span><span class="cell" id="joy">Joy</span><span class="cell">Pride</span><span class="cell">Dive</span>
+        <span class="cell">Basics</span><span class="cell">Learn</span><span class="cell">Ready</span><span class="cell">Gift</span><span class="cell">Buy</span>
+      </div>
+    </section>
+    <section class="scene reveal" id="reveal" aria-label="Prompt reveal" hidden>
+      <p class="logo">The Daily Riff <b>✦</b></p>
+      <em>REFLECTION</em>
+      <h2 id="prompt"></h2>
+      <strong aria-hidden="true">✦</strong>
+    </section>
+  </div>
+  <div class="controls" id="controls">
+    <label for="fixture">Test case</label>
+    <select id="fixture">
+      <option value="who">Who · Someone who changed my perspective</option>
+      <option value="joy">Joy · A completely irrational enthusiasm</option>
+    </select>
+    <button id="draw" type="button">Show test reveal ✦</button>
+    <button id="replay" type="button" disabled>Replay last case</button>
+    <button id="back" type="button" hidden>Return to board</button>
+    <p class="help">Start recording before showing the reveal. Hold the prompt, then stop recording. Tap the reveal or press Escape to return to these controls. Replay repeats the last case, even if a different case is selected.</p>
+    <img class="badge" id="badge" src="made-by.svg" alt="Made by Benevolent Mischief">
+  </div>
+  <div class="sr-only" id="announcement" role="status" aria-atomic="true"></div>
+</main>
+<script>
+  const cases = {
+    who: 'Someone who changed my perspective',
+    joy: 'A completely irrational enthusiasm'
+  };
+  const board = document.getElementById('board');
+  const reveal = document.getElementById('reveal');
+  const frame = document.getElementById('frame');
+  const controls = document.getElementById('controls');
+  const fixture = document.getElementById('fixture');
+  const draw = document.getElementById('draw');
+  const replay = document.getElementById('replay');
+  const back = document.getElementById('back');
+  const badge = document.getElementById('badge');
+  const prompt = document.getElementById('prompt');
+  const announcement = document.getElementById('announcement');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let lastCase = null;
+  let timer;
+  let announcementTimer;
+
+  function showBoard() {
+    clearTimeout(timer);
+    clearTimeout(announcementTimer);
+    board.hidden = false;
+    reveal.hidden = true;
+    badge.hidden = false;
+    back.hidden = true;
+    draw.disabled = false;
+    fixture.disabled = false;
+    replay.disabled = lastCase === null;
+    document.querySelectorAll('.selected').forEach(cell => cell.classList.remove('selected'));
+  }
+
+  function play(caseId) {
+    showBoard();
+    lastCase = caseId;
+    announcement.textContent = '';
+    document.getElementById(caseId).classList.add('selected');
+    badge.hidden = true;
+    draw.disabled = true;
+    replay.disabled = true;
+    fixture.disabled = true;
+    back.hidden = false;
+    frame.scrollIntoView({ block: 'center', behavior: 'instant' });
+
+    function finish() {
+      prompt.textContent = cases[caseId];
+      board.hidden = true;
+      reveal.hidden = false;
+      draw.disabled = false;
+      replay.disabled = false;
+      fixture.disabled = false;
+      announcementTimer = setTimeout(() => {
+        announcement.textContent = caseId === 'who' ? 'Who: ' + cases[caseId] : 'Joy: ' + cases[caseId];
+      }, 50);
+    }
+
+    if (reducedMotion.matches) finish();
+    else timer = setTimeout(finish, 1500);
+  }
+
+  draw.addEventListener('click', () => play(fixture.value));
+  replay.addEventListener('click', () => play(lastCase));
+  back.addEventListener('click', showBoard);
+  frame.addEventListener('click', () => {
+    if (!reveal.hidden) controls.scrollIntoView({ block: 'start', behavior: 'instant' });
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !back.hidden) {
+      controls.scrollIntoView({ block: 'start', behavior: 'instant' });
+      back.focus({ preventScroll: true });
+    }
+  });
+</script>
+</body>
+</html>
