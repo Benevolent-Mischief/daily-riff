@@ -48,6 +48,7 @@
     .badge { display: block; width: min(48%, 190px); margin: 4cqw auto 0; }
     #back { position: fixed; inset: 0; width: 100%; height: 100%; border: none; background: transparent; }
     #back:focus-visible { outline-offset: -4px; }
+    #back.pointer-reveal { outline: none; }
     .playing { position: fixed; inset: 0; overflow: hidden; }
     .playing #board { width: min(100%, 480px, 72dvh); }
     .playing .controls, .playing .badge, .playing .deck-label { display: none; }
@@ -135,8 +136,10 @@
     draw.focus({ preventScroll: true });
   }
 
-  function play(caseId) {
+  function play(caseId, event) {
     if (stage.classList.contains('playing')) return;
+    // A prior keyboard action can leave a focus ring on the next touch recording.
+    back.classList.toggle('pointer-reveal', event.detail > 0);
     stage.classList.add('playing');
     const winner = document.getElementById(caseId);
     const result = cases[caseId];
@@ -147,6 +150,7 @@
       prompt.textContent = result.prompt;
       board.hidden = true;
       reveal.hidden = false;
+      back.focus({ preventScroll: true });
       announcement.textContent = winner.textContent + ': ' + result.prompt;
     }
 
@@ -168,10 +172,11 @@
     advance();
   }
 
-  draw.addEventListener('click', () => play(fixture.value));
-  replay.addEventListener('click', () => play(lastCase));
+  draw.addEventListener('click', event => play(fixture.value, event));
+  replay.addEventListener('click', event => play(lastCase, event));
   back.addEventListener('click', showBoard);
   document.addEventListener('keydown', event => {
+    back.classList.remove('pointer-reveal');
     if (event.key === 'Escape' && stage.classList.contains('playing')) showBoard();
   });
 </script>
