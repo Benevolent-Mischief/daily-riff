@@ -20,6 +20,6 @@ Use a cream, violet and pink board with a tilted lime highlight. Pair colour wit
 
 The live [readiness record](https://github.com/Benevolent-Mischief/factory/blob/main/docs/factory-v1-readiness.md) and [onboarding guide](https://github.com/Benevolent-Mischief/factory/blob/main/docs/onboarding.md) separate human coordination from consumer agent approval. Closed Factory issues do not grant product permissions.
 
-Product evidence so far covers 25 hints and the matching 13th reveal in the static study. Implementation, CI, independent reviews, phone QA and deployment remain untested. Record each handoff with owner, issue or revision, requested output, result, delays, defects caught and interventions. Track measured time and cost only where observable. Compare time to first usable clip with recording unaided.
+Product evidence so far covers 25 hints and the matching 13th reveal in the static study. Implementation, CI, product owner review, phone QA and deployment remain untested. Record each handoff with owner, issue or revision, requested output, result, delays, defects caught and interventions. Track measured time and cost only where observable. Compare time to first usable clip with recording unaided.
 
 Factory follow-up candidate only — add a worked consumer intake example covering repository selection, ownership and execution eligibility. Keep that discussion separate from product defects. Revisit after the first PR.

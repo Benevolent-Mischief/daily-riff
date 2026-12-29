@@ -11,7 +11,7 @@ A mobile prompt board for spontaneous short videos.
 - UX — check the small-screen layout, highlight, recording margins and accessible alternatives. Review the running interface again before release.
 - Architecture — assess the single-tab limit, recovery after interrupted draws and capture feasibility. Record decisions against the PR revision.
 
-Use human-owned issues and pull requests. Record test results and missing evidence, obtain independent review and leave merge decisions to maintainers. No automated agents or Factory profiles installed.
+The product owner (@anothergeorgecoldham) reviews and decides on merges and releases solo. Product, UX, architecture, engineering, QA and security are review responsibilities one person can cover. Record the decision, revision, tests and gaps in the PR. No second reviewer is required for Daily Riff. Factory repository governance remains separate. No automated agents or Factory profiles installed.
 
 ## Delivery target
 
