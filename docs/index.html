@@ -24,7 +24,7 @@
     .logo b { color: var(--cyan); }
     .deck-label { margin: 4cqw 4% 2cqw; text-align: left; font-size: 3.6cqw; }
     .grid { margin-inline: 4%; display: grid; grid-template-columns: repeat(5, 1fr); gap: 1.25cqw; }
-    .cell { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; border-radius: 3cqw; background: white; color: var(--ink); font-size: 3.75cqw; letter-spacing: -.16cqw; }
+    .cell { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; border-radius: 3cqw; background: white; color: var(--ink); font-size: 3.75cqw; letter-spacing: -.16cqw; overflow-wrap: anywhere; word-break: break-all; }
     .cell:nth-child(4n) { background: var(--pink); }
     .cell:nth-child(4n + 2) { background: var(--violet); color: white; }
     .cell.used { filter: saturate(.55); text-decoration: line-through; }

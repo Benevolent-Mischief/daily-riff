@@ -77,6 +77,15 @@ const invalid = [
 const bad = JSON.parse(backup);
 bad.decks[1].history[0].remainingBefore = -1;
 invalid.push(JSON.stringify(bad));
+const changedStarter = JSON.parse(backup);
+changedStarter.decks[0].prompts[0].prompt = 'Modified starter';
+invalid.push(JSON.stringify(changedStarter));
+const inactivePending = JSON.parse(backup);
+inactivePending.decks[0].pending = { index: 0, mode: 'replay' };
+invalid.push(JSON.stringify(inactivePending));
+const duplicateDraw = JSON.parse(backup);
+duplicateDraw.decks[1].history.push({ ...duplicateDraw.decks[1].history[0] });
+invalid.push(JSON.stringify(duplicateDraw));
 invalid.forEach((value) => {
   assert.equal(destination.previewImport(value), null);
   assert.equal(destination.importJSON(value), false);

@@ -24,6 +24,17 @@
     var fileVersion = 0;
     function message(value) { el('message').textContent = value; }
     function clearForm() { el('form').reset(); el('id').value = ''; }
+    function showPreview() {
+      if (!importRaw) return;
+      var incoming = JSON.parse(importRaw);
+      var current = deck.configuration();
+      function summary(data) {
+        return data.decks.length + ' decks (' + data.decks.map(function (item) { return item.name; }).join(', ') + '), ' +
+          data.decks.reduce(function (sum, item) { return sum + item.prompts.length; }, 0) + ' prompts and ' +
+          data.decks.reduce(function (sum, item) { return sum + item.history.length; }, 0) + ' draws';
+      }
+      el('preview').textContent = 'Current: ' + summary(current) + '. Replacement: ' + summary(incoming) + '.';
+    }
     function action(label, callback) {
       var button = document.createElement('button');
       button.type = 'button'; button.textContent = label;
@@ -65,6 +76,7 @@
         }
         list.appendChild(row);
       });
+      showPreview();
       changed();
     }
     document.getElementById('manage-open').addEventListener('click', function () {
@@ -102,7 +114,7 @@
         var preview = deck.previewImport(reader.result);
         if (!preview) { el('preview').textContent = 'Invalid backup. No data was changed.'; return; }
         importRaw = reader.result;
-        el('preview').textContent = 'Replace all current decks and history with ' + preview.decks + ' decks, ' + preview.prompts + ' prompts and ' + preview.draws + ' draws?';
+        showPreview();
         el('import').disabled = false;
       };
       reader.onerror = function () { if (version === fileVersion) el('preview').textContent = 'Could not read the file. No data was changed.'; };
