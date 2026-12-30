@@ -27,7 +27,7 @@
     .cell { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; border-radius: 3cqw; background: white; color: var(--ink); font-size: 3.75cqw; letter-spacing: -.16cqw; }
     .cell:nth-child(4n) { background: var(--pink); }
     .cell:nth-child(4n + 2) { background: var(--violet); color: white; }
-    .cell.used { opacity: .4; filter: saturate(.55); text-decoration: line-through; }
+    .cell.used { filter: saturate(.55); text-decoration: line-through; }
     .cell.selected { opacity: 1; filter: none; text-decoration: none; background: var(--cyan); color: var(--ink); transform: rotate(-7deg); outline: .7cqw solid white; outline-offset: .35cqw; position: relative; z-index: 1; }
     .reveal { position: fixed; inset: 0; z-index: 2; display: grid; place-items: center; overflow: auto; background: radial-gradient(#0a0a1233 .8px, transparent 1px) 0 0 / 4px 4px, linear-gradient(170deg, var(--ink) 20%, #35136d 57%, var(--violet) 68%, var(--pink) 79%, var(--cyan) 93%); }
     .reveal .scene { width: min(84%, 52dvh, 480px); }
