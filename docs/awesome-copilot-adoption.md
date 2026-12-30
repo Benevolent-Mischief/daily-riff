@@ -97,11 +97,11 @@ Checked against Factory's
 
 | Requirement | Status in Daily Riff |
 | --- | --- |
-| 1. Local authorization and named owner | Owner named. **No approval for this preparation session was found on #9**, which says it authorizes planning and discovery only. The session started from the owner's assignment. The owner must record a decision or close the PR. |
+| 1. Local authorization and named owner | The original preparation session started from the owner's assignment of #9. The [owner decision](https://github.com/Benevolent-Mischief/daily-riff/issues/9#issuecomment-8208671603) retrospectively records that assignment as authorization for the preparation, and separately authorizes one bounded follow-up on draft PR #10. It does not approve role execution or merge. |
 | 2. Pinned source, adaptations, platform support | Source and adaptations recorded. Platform behaviour is from documentation only. |
 | 3. Disposable least-privilege workspace; denial canaries | **Not done.** |
 | 4. Disable unneeded tools, MCP, delegation, network, auto-approval | **Not verified.** See observations above. Repository settings were not inspected. |
-| 5. Plan, allowance, cost approval | **Not recorded** for any role run. |
+| 5. Plan, allowance, cost approval | **Not recorded** for any role run. The follow-up is limited to existing Microsoft-supplied credits and included organisation compute under the existing $0 stop, with no additional spend; cost verification remains outstanding. |
 | 6. Design handoffs and independent reviews | Process documented. **No independent human reviewer**: the owner works solo. `main` is marked protected; its rules were not inspected. |
 | 7. Configuration, evidence and residual-risk record | **Outstanding.** |
 | 8. Private vulnerability reporting | **No `SECURITY.md`; private reporting not verified.** |
@@ -135,6 +135,10 @@ Limitations: these checks compare content only. They say nothing about
 discovery, loading, role quality or runtime enforcement. The GitHub contents API
 tool could not read Factory's files, so they were read from the pinned raw URLs.
 No role was run and no independent review is recorded.
+
+[Copilot PR review](https://github.com/Benevolent-Mischief/daily-riff/pull/10#pullrequestreview-6554849684)
+applies to `577ac31f06a5f7b79cc791fe68cd6902e5e973e4`, not later revisions.
+It is not independent human review.
 
 Product Analyst discovery
 [passed after #8](https://github.com/Benevolent-Mischief/daily-riff/issues/7#issuecomment-8208128225)

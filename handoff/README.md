@@ -19,7 +19,7 @@ been tested in Daily Riff.
 | --- | --- |
 | [AGENTS.md](../AGENTS.md) | Automatic for Copilot cloud agent and Copilot code review. |
 | [Skills](../.github/skills/) | Cloud agent and code review may load one when they judge it relevant. Loading is not guaranteed, so name the skill if you need it. |
-| [Role profiles](../.github/agents/) | Only when you select one. |
+| [Role profiles](../.github/agents/) | Manual selection is required by policy; runtime enforcement is unverified. The preparation session listed Product Analyst as callable but never invoked it. See the [observation](../docs/awesome-copilot-adoption.md#tool-access-review). |
 | [Issue form](../.github/ISSUE_TEMPLATE/product-request.yml) and [PR template](../.github/PULL_REQUEST_TEMPLATE.md) | Offered by GitHub once on `main`. An agent-written PR description may not follow the template. |
 | [Evidence template](../.github/PULL_REQUEST_TEMPLATE/evidence.md) | Not automatic. Copy it into a PR comment. |
 | This guide, operating model, adoption record, earlier handoff outputs | Not automatic. Link or paste what the role needs. |
