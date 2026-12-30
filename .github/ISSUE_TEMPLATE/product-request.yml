@@ -1,0 +1,36 @@
+name: Product request
+description: Propose a Daily Riff change or report a problem
+title: "[Product]: "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: "This repository is public. Do not include secrets, personal data or exploit details. Opening an issue does not approve any work or agent run. See handoff/README.md."
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Intended outcome
+      description: What problem should this solve, and for whom? For a bug, give steps, device and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and exclusions
+      description: What is included and explicitly not included? Say whether people will see a change in the interface.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: List observable conditions for completion, including checks on the deployed site.
+    validations:
+      required: true
+  - type: textarea
+    id: authority
+    attributes:
+      label: Authority, risks and open questions
+      description: State what is authorized so far (for example analysis only), costs, security concerns and unknowns. Do not invent approval.
+    validations:
+      required: true

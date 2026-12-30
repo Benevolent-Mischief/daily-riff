@@ -15,7 +15,7 @@ A mobile prompt board for spontaneous short videos.
 
 These decisions refer to the reviewed design baseline. Record final approval against the updated PR head after review.
 
-The product owner (@anothergeorgecoldham) reviews and decides on merges and releases solo. Product, UX, architecture, engineering, QA and security are review responsibilities one person can cover. Record the decision, revision, tests and gaps in the PR. No second reviewer is required for Daily Riff. Factory repository governance remains separate. No automated agents or Factory profiles installed.
+The product owner (@anothergeorgecoldham) reviews and decides on merges and releases solo. Product, UX, architecture, engineering, QA and security are review responsibilities one person can cover. Record the decision, revision, tests and gaps in the PR. No second reviewer is required for Daily Riff. Factory repository governance remains separate. Seven manually selected Factory role profiles are in `.github/agents/`; adding them authorizes no agent run. Start with the [owner handoff guide](handoff/README.md).
 
 ## Delivery target
 
