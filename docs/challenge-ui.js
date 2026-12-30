@@ -23,7 +23,8 @@
     byId('challenge-personal').textContent = [state.name, state.title].filter(Boolean).join(' · ');
     byId('challenge-summary').hidden = !state.showCounter;
     byId('challenge-count').textContent = (number === null ? 'Outside the 2027 challenge' : 'Challenge day ' + number + ' of 365') +
-      ' · ' + state.published.length + ' days published';
+      ' · ' + state.published.length + (state.published.length === 1 ? ' day published' : ' days published');
+    byId('challenge-dates').textContent = state.published.length ? state.published.join(', ') : 'None yet.';
     byId('challenge-today').disabled = number === null || marked;
     byId('challenge-today').textContent = marked ? 'Today marked published' : 'Mark today published';
     byId('challenge-warning').textContent = warning;
