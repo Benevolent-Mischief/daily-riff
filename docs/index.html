@@ -61,6 +61,12 @@
     .history-list { display: grid; gap: 8px; }
     dialog .history-item { width: 100%; border-radius: 10px; text-align: left; line-height: 1.3; }
     .history-item small { display: block; color: #c5bfd4; }
+    .manage-fields { display: grid; gap: 8px; margin: 12px 0; }
+    .manage-fields label { display: grid; gap: 4px; }
+    .manage-fields input, .manage-fields select { width: 100%; padding: 8px; font: inherit; }
+    .manage-list { display: grid; gap: 8px; }
+    .manage-item { border: 1px solid #918ba6; border-radius: 10px; padding: 10px; overflow-wrap: anywhere; }
+    .manage-item button { margin: 4px 4px 0 0; }
     @media (prefers-reduced-motion: no-preference) {
       .playing .cell { transition: transform 95ms; }
       .playing .selected { transform: rotate(-6deg) scale(1.13); box-shadow: 0 0 6cqw #22d3eeaa; }
@@ -92,6 +98,7 @@
       <button id='replay' type='button'>Replay latest</button>
       <button id='history-open' type='button'>History</button>
       <button id='reset-open' type='button'>Reset deck</button>
+      <button id='manage-open' type='button'>Manage decks</button>
     </div>
     <img class='badge' src='made-by.svg' alt='Made by Benevolent Mischief'>
   </section>
@@ -118,10 +125,12 @@
 </dialog>
 <dialog id='reset-dialog' aria-labelledby='reset-title'>
   <h2 id='reset-title'>Reset this deck?</h2>
-  <p>This starts a new cycle with all 25 prompts. Past draws stay in history.</p>
+  <p>This starts a new cycle with all enabled prompts. Past draws stay in history.</p>
   <div class='dialog-actions'><button type='button' data-close='reset-dialog'>Cancel</button><button id='reset-confirm' type='button'>Confirm reset</button></div>
 </dialog>
 <script src='deck.js'></script>
+<script src='decks.js'></script>
+<script src='manage-decks.js'></script>
 <script>
   (function () {
     'use strict';
@@ -141,7 +150,7 @@
     var historyDialog = byId('history-dialog');
     var resetDialog = byId('reset-dialog');
     var historyList = byId('history-list');
-    var cells = Array.prototype.slice.call(document.querySelectorAll('.cell'));
+    var cells = [];
     var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     var coarse = window.matchMedia('(pointer: coarse)');
     var stepTimer;
@@ -156,7 +165,31 @@
       warning.hidden = false;
     }
     try { storage = window.localStorage; } catch (error) { storage = null; }
-    var deck = window.DailyRiffDeck.create({ storage: storage, warn: showWarning });
+    var deck = window.DailyRiffDecks.create({ storage: storage, warn: showWarning });
+
+    function renderBoard(state) {
+      var grid = board.querySelector('.grid');
+      var items = state.prompts.filter(function (item) { return item.enabled; });
+      if (state.pending) {
+        var historical = deck.recordAt(state.pending.index);
+        var index = items.findIndex(function (item) { return item.id === historical.id; });
+        if (index >= 0) items[index] = historical;
+        else {
+          if (items.length >= 25) items.pop();
+          items.push(historical);
+        }
+      }
+      grid.textContent = '';
+      cells = items.map(function (item) {
+        var cell = document.createElement('span');
+        cell.className = 'cell';
+        cell.dataset.id = item.id;
+        cell.textContent = item.hint;
+        grid.appendChild(cell);
+        return cell;
+      });
+      board.querySelector('.deck-label').textContent = state.name;
+    }
 
     function highlight(cell) {
       if (selected) selected.classList.remove('selected');
@@ -166,6 +199,7 @@
     function paint() {
       var state = deck.snapshot();
       var view = deck.view();
+      renderBoard(state);
       cells.forEach(function (cell) { cell.classList.toggle('used', view.used.indexOf(cell.dataset.id) !== -1); });
       byId('remaining').textContent = view.remaining + (state.pending ? ' prompts available before this draw' : ' prompts remaining this cycle');
       draw.disabled = !!state.pending || view.remaining === 0;
@@ -179,7 +213,6 @@
     function present(animate, pointer) {
       var pending = deck.snapshot().pending;
       var record = deck.recordAt(pending.index);
-      var winner = cells.filter(function (cell) { return cell.dataset.id === record.id; })[0];
       stop();
       highlight(null);
       category.textContent = '';
@@ -192,6 +225,7 @@
       capture.classList.toggle('pointer-reveal', pointer);
       back.textContent = pending.mode === 'draw' ? 'Cancel draw' : 'Cancel replay';
       paint();
+      var winner = cells.filter(function (cell) { return cell.dataset.id === record.id; })[0];
       announcement.textContent = deck.view().remaining + ' prompts available before this draw';
       capture.focus({ preventScroll: true });
 
@@ -207,7 +241,7 @@
       }
       if (!animate || reducedMotion.matches) { finish(); return; }
       // Follow the same path on replay. Slow down before landing on the chosen tile.
-      var path = [0, 1, 7, 3, 9, 13, 19, 23, 22, 16, 10, 11, 12].map(function (index) { return cells[index]; }).filter(function (cell) { return cell !== winner; });
+      var path = [0, 1, 7, 3, 9, 13, 19, 23, 22, 16, 10, 11, 12].map(function (index) { return cells[index]; }).filter(function (cell) { return cell && cell !== winner; });
       var step = 0;
       function advance() {
         if (step === path.length) { highlight(winner); return; }
@@ -283,6 +317,10 @@
       }
     });
 
+    window.DailyRiffManageDecks.init(deck, function () {
+      paint();
+      if (deck.snapshot().pending) present(false, coarse.matches);
+    });
     paint();
     if (deck.snapshot().pending) present(false, coarse.matches);
   }());
