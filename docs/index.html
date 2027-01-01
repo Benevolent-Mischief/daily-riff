@@ -118,7 +118,7 @@
       <button id='reset-open' type='button'>Reset deck</button>
       <button id='challenge-open' type='button'>Challenge settings</button>
       <button id='manage-open' type='button'>Manage decks</button>
-      <button id='sound' type='button' aria-pressed='false'>Sound: off</button>
+      <button id='sound' type='button' aria-label='Sound' aria-pressed='false'>Sound: off</button>
     </div>
     <img class='badge' src='made-by.svg' alt='Made by Benevolent Mischief'>
   </section>
@@ -240,9 +240,9 @@
       } catch (error) { audioContext = null; }
     }
     function tone(frequency, delay, duration, volume, type) {
-      if (!soundEnabled || !audioContext || audioContext.state !== 'running') return;
       var oscillator;
       try {
+        if (!soundEnabled || !audioContext || audioContext.state !== 'running') return;
         var start = audioContext.currentTime + delay;
         oscillator = audioContext.createOscillator();
         var gain = audioContext.createGain();

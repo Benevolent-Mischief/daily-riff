@@ -80,7 +80,7 @@ function app(options = {}) {
     addEventListener(type, handler) { listeners[type] = handler; }
   };
   const window = {
-    DailyRiffDeck: deckModule, DailyRiffDecks: decksModule,
+    DailyRiffDeck: options.deckApi || deckModule, DailyRiffDecks: decksModule,
     DailyRiffManageDecks: { init() {} }, localStorage: store,
     matchMedia(query) { return { matches: !!options.reduced && query.includes('reduced-motion') }; }
   };
@@ -109,6 +109,7 @@ function app(options = {}) {
 }
 
 test('sound is opt-in, persisted separately and follows draw and replay highlights', () => {
+  assert.match(html, /id='sound'[^>]*aria-label='Sound'[^>]*aria-pressed='false'/);
   const a = app();
   assert.equal(a.element('sound')['aria-pressed'], 'false');
   a.click('draw');
@@ -138,6 +139,18 @@ test('sound is opt-in, persisted separately and follows draw and replay highligh
   reloaded.click('sound');
   assert.equal(a.store.getItem(deckModule.key + '.sound.v1'), 'off');
   assert.equal(JSON.stringify(decksModule.create({ storage: a.store }).configuration()).includes('sound'), false);
+});
+
+test('preview preference does not read or write the production preference', () => {
+  const store = storage({ [deckModule.key + '.sound.v1']: 'on' });
+  const previewKey = 'the-daily-riff.preview.snapshot.v1';
+  const preview = app({ storage: store, deckApi: { key: previewKey } });
+  assert.equal(preview.element('sound')['aria-pressed'], 'false');
+  preview.click('sound');
+  assert.equal(store.getItem(previewKey + '.sound.v1'), 'on');
+  preview.click('sound');
+  assert.equal(store.getItem(previewKey + '.sound.v1'), 'off');
+  assert.equal(store.getItem(deckModule.key + '.sound.v1'), 'on');
 });
 
 test('cancel and reset silence pending cues', () => {
