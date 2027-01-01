@@ -96,7 +96,7 @@ function app(options = {}) {
   if (!options.noAudio) window.AudioContext = AudioContext;
   vm.runInNewContext(script, {
     document, window,
-    setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, at: time + delay }); return id; },
+    setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, at: time + delay + (delay === 1500 ? 0 : options.stepDelay || 0) }); return id; },
     clearTimeout(id) { timers.delete(id); }
   });
   function advance(ms) {
@@ -140,12 +140,14 @@ test('sound is opt-in, persisted separately and follows draw and replay highligh
   assert.equal(a.notes[0].frequency, 680);
   a.advance(1500);
   assert.deepEqual(a.notes.slice(-2).map(note => note.frequency), [392, 523.25]);
+  assert.equal(a.frequencies().filter(frequency => frequency === 392).length, 1);
   assert.ok(a.notes.length > 3);
   const count = a.notes.length;
   a.click('back');
   a.click('replay');
   a.advance(1500);
   assert.deepEqual(a.notes.slice(count).map(note => note.frequency), a.notes.slice(0, count).map(note => note.frequency));
+  assert.equal(a.frequencies().filter(frequency => frequency === 392).length, 2);
   const reloaded = app({ storage: a.store });
   assert.equal(reloaded.element('sound')['aria-pressed'], 'true');
   assert.equal(reloaded.contexts(), 0);
@@ -214,6 +216,46 @@ test('reduced motion, restoration and unavailable audio or storage fail quietly'
 function deferred(options = {}) {
   return app({ suspended: true, deferred: true, storage: storage({ [deckModule.key + '.sound.v1']: 'on' }), ...options });
 }
+
+test('slow draw and replay land once when the reveal overtakes the animation', () => {
+  const a = app({ stepDelay: 80, storage: storage({ [deckModule.key + '.sound.v1']: 'on' }) });
+  for (const action of ['draw', 'replay']) {
+    const start = a.notes.length;
+    a.click(action);
+    a.advance(1499);
+    assert.equal(a.element('reveal').hidden, true);
+    assert.equal(a.frequencies().slice(start).includes(392), false);
+    a.advance(1);
+    assert.equal(a.element('reveal').hidden, false);
+    assert.deepEqual(a.frequencies().slice(start).slice(-2), [392, 523.25]);
+    a.advance(3000);
+    assert.equal(a.frequencies().slice(start).filter(frequency => frequency === 392).length, 1);
+    a.click('back');
+  }
+});
+
+test('slow draw and replay land after resume unless muted, dismissed, reset or rejected', async () => {
+  for (const action of ['draw', 'replay']) {
+    for (const outcome of ['resolve', 'back', 'sound', 'reset-confirm', 'reject']) {
+      const a = deferred({ stepDelay: 80 });
+      if (action === 'replay') {
+        a.click('draw');
+        a.advance(1500);
+        a.click('back');
+      }
+      a.click(action);
+      a.advance(1500);
+      assert.equal(a.element('reveal').hidden, false);
+      assert.equal(a.notes.length, 0);
+      if (!['resolve', 'reject'].includes(outcome)) a.click(outcome);
+      await a.settle(action === 'draw' ? 0 : 1, outcome === 'reject' ? 'reject' : 'resolve');
+      const expected = outcome === 'resolve' ? [392, 523.25] : [];
+      assert.deepEqual(a.frequencies(), expected, `${action}: ${outcome}`);
+      a.advance(3000);
+      assert.deepEqual(a.frequencies(), expected, `${action}: ${outcome}`);
+    }
+  }
+});
 
 test('reduced motion chimes once after a deferred resume on draw and replay', async () => {
   const a = deferred({ reduced: true });
