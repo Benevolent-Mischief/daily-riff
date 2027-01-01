@@ -105,4 +105,90 @@ corrupt.draw();
 assert.equal(corruptStore.getItem(managed.key), '{bad');
 assert.ok(warnings.length);
 
+// Pending draws and replays must not move pending state onto an inactive deck.
+for (const mode of ['draw', 'replay']) {
+  const pendingStore = storage();
+  const pendingDeck = make(pendingStore);
+  pendingDeck.draw();
+  if (mode === 'replay') { pendingDeck.dismiss(); pendingDeck.replay(); }
+  const saved = pendingStore.getItem(managed.key);
+  assert.equal(pendingDeck.createDeck('Blocked'), false);
+  assert.equal(pendingStore.getItem(managed.key), saved);
+  assert.deepEqual(make(pendingStore).configuration(), pendingDeck.configuration());
+}
+
+const savedBeforeInvalidCounters = destinationStore.getItem(managed.key);
+for (const counter of ['nextDeck', 'nextPrompt']) {
+  for (const value of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, null, '1']) {
+    const invalidCounter = JSON.stringify({ ...JSON.parse(backup), [counter]: value });
+    assert.equal(destination.previewImport(invalidCounter), null);
+    assert.equal(destination.importJSON(invalidCounter), false);
+    assert.equal(destinationStore.getItem(managed.key), savedBeforeInvalidCounters);
+  }
+}
+
+// Explicit replacement recovers corrupt managed or legacy data, but failed writes preserve both.
+for (const corruptKey of [managed.key, legacy.key]) {
+  const target = storage({ [corruptKey]: '{bad', unrelated: 'untouched' });
+  let recoveries = 0;
+  const recovery = managed.create({ storage: target, recovered: () => { recoveries += 1; } });
+  const originalSet = target.setItem;
+  const beforeFailure = { ...target.values };
+  target.setItem = () => { throw new Error('denied'); };
+  assert.equal(recovery.importJSON(backup), false);
+  assert.equal(recoveries, 0);
+  assert.deepEqual(target.values, beforeFailure);
+  target.setItem = originalSet;
+  assert.ok(recovery.previewImport(backup));
+  assert.ok(recovery.importJSON(backup));
+  assert.equal(recoveries, 1);
+  assert.deepEqual(make(target).configuration(), JSON.parse(backup));
+  assert.equal(target.getItem('unrelated'), 'untouched');
+  if (corruptKey === legacy.key) assert.equal(target.getItem(legacy.key), '{bad');
+  recovery.reset();
+  assert.deepEqual(make(target).configuration(), recovery.configuration());
+}
+
+// Board snapshots capture order, labels and used state, including prompts later changed or removed.
+const boardStore = storage();
+const boardDeck = make(boardStore);
+boardDeck.createDeck('Board');
+for (const hint of ['A', 'B', 'C']) boardDeck.savePrompt('', { category: 'Test', prompt: hint, hint });
+boardDeck.draw();
+boardDeck.dismiss();
+boardDeck.draw();
+const expectedBoard = [
+  { id: 'c1', hint: 'A', used: true },
+  { id: 'c2', hint: 'B', used: false },
+  { id: 'c3', hint: 'C', used: false }
+];
+assert.deepEqual(boardDeck.boardAt(1), expectedBoard);
+boardDeck.dismiss();
+boardDeck.savePrompt('c1', { category: 'Edited', prompt: 'Changed', hint: 'New' });
+boardDeck.enablePrompt('c2', false);
+boardDeck.removePrompt('c3');
+assert.ok(boardDeck.replay(1));
+assert.deepEqual(boardDeck.view(), { used: ['c1'], remaining: 2 });
+assert.deepEqual(make(boardStore).boardAt(1), expectedBoard);
+assert.deepEqual(make(boardStore).view(), boardDeck.view());
+const boardBackup = boardDeck.exportJSON();
+assert.ok(make(storage()).importJSON(boardBackup));
+for (const change of [
+  (board) => board.pop(),
+  (board) => { board[1].used = true; },
+  (board) => { board[0].id = board[1].id; },
+  (board) => { board[0].hint = ''; }
+]) {
+  const malformed = JSON.parse(boardBackup);
+  change(malformed.decks[1].history[1].board);
+  assert.equal(managed.validate(malformed), false);
+}
+const older = JSON.parse(boardBackup);
+older.decks.forEach((item) => item.history.forEach((entry) => { delete entry.board; }));
+assert.ok(managed.validate(older));
+const oldBackupDeck = make(storage());
+assert.ok(oldBackupDeck.importJSON(JSON.stringify(older)));
+assert.equal(oldBackupDeck.boardAt(1), null);
+assert.equal(oldBackupDeck.recordAt(1).prompt, 'B');
+
 console.log('PASS: migration, decks, prompt edits, replay, eligibility, backup and invalid data.');

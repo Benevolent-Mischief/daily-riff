@@ -20,7 +20,7 @@
     ] };
   }
   function valid(data) {
-    if (!keys(data, ['version', 'active', 'nextDeck', 'nextPrompt', 'decks']) || data.version !== 1 || !integer(data.nextDeck) || !integer(data.nextPrompt) ||
+    if (!keys(data, ['version', 'active', 'nextDeck', 'nextPrompt', 'decks']) || data.version !== 1 || !integer(data.nextDeck) || data.nextDeck < 1 || !integer(data.nextPrompt) || data.nextPrompt < 1 ||
         !Array.isArray(data.decks) || !data.decks.length || typeof data.active !== 'string') return false;
     var deckIds = Object.create(null);
     var foundStarter = false;
@@ -49,12 +49,29 @@
       var lastCycle = 0;
       for (var h = 0; h < deck.history.length; h += 1) {
         var entry = deck.history[h];
-        if (!keys(entry, ['id', 'category', 'prompt', 'hint', 'cycle', 'remainingBefore']) || typeof entry.id !== 'string' || !text(entry.category, 40) || !text(entry.prompt, 200) ||
+        var entryKeys = ['id', 'category', 'prompt', 'hint', 'cycle', 'remainingBefore'];
+        if (entry && Object.prototype.hasOwnProperty.call(entry, 'board')) entryKeys.push('board');
+        if (!keys(entry, entryKeys) || typeof entry.id !== 'string' || !text(entry.category, 40) || !text(entry.prompt, 200) ||
             !text(entry.hint, 10) || !integer(entry.cycle) || entry.cycle < lastCycle || entry.cycle > deck.cycle ||
             !integer(entry.remainingBefore) || entry.remainingBefore < 1 || entry.remainingBefore > 25 ||
             seen[entry.cycle + ':' + entry.id]) return false;
         if (deck.id === 'starter' ? !starter.some(function (item) { return item.id === entry.id; }) :
             (!/^c[1-9]\d*$/.test(entry.id) || Number(entry.id.slice(1)) >= data.nextPrompt)) return false;
+        if (entry.board !== undefined) {
+          if (!Array.isArray(entry.board) || !entry.board.length || entry.board.length > 25) return false;
+          var boardIds = Object.create(null);
+          for (var b = 0; b < entry.board.length; b += 1) {
+            var tile = entry.board[b];
+            if (!keys(tile, ['id', 'hint', 'used']) || typeof tile.id !== 'string' || boardIds[tile.id] ||
+                !text(tile.hint, 10) || typeof tile.used !== 'boolean') return false;
+            if (deck.id === 'starter' ? !starter.some(function (item) { return item.id === tile.id; }) :
+                (!/^c[1-9]\d*$/.test(tile.id) || Number(tile.id.slice(1)) >= data.nextPrompt)) return false;
+            boardIds[tile.id] = true;
+          }
+          var winner = entry.board.filter(function (tile) { return tile.id === entry.id; })[0];
+          if (!winner || winner.used || winner.hint !== entry.hint ||
+              entry.board.filter(function (tile) { return !tile.used; }).length !== entry.remainingBefore) return false;
+        }
         seen[entry.cycle + ':' + entry.id] = true;
         lastCycle = entry.cycle;
       }
@@ -71,6 +88,7 @@
     options = options || {};
     var storage = options.storage || null;
     var warn = options.warn || function () {};
+    var recovered = options.recovered || function () {};
     var random = options.random || Math.random;
     var state = blank();
     var writable = !!storage;
@@ -129,8 +147,14 @@
       remaining: function () { return eligible(active(state)).length; },
       view: function () {
         var deck = active(state);
-        return { used: used(deck, deck.pending ? deck.pending.index : undefined),
+        var entry = deck.pending && deck.history[deck.pending.index];
+        return { used: entry && entry.board ? entry.board.filter(function (tile) { return tile.used; }).map(function (tile) { return tile.id; }) :
+            used(deck, deck.pending ? deck.pending.index : undefined),
           remaining: deck.pending ? deck.history[deck.pending.index].remainingBefore : eligible(deck).length };
+      },
+      boardAt: function (index) {
+        var entry = active(state).history[index];
+        return entry && entry.board ? copy(entry.board) : null;
       },
       recordAt: function (index) { return record(active(state).history[index]) || null; },
       draw: function () {
@@ -142,7 +166,11 @@
         var item = choices[Math.min(choices.length - 1, Math.max(0, Math.floor(sample * choices.length)))];
         var next = copy(state);
         var deck = active(next);
-        deck.history.push({ id: item.id, category: item.category, prompt: item.prompt, hint: item.hint, cycle: deck.cycle, remainingBefore: choices.length });
+        var usedIds = used(deck);
+        var board = deck.prompts.filter(function (prompt) { return prompt.enabled; }).map(function (prompt) {
+          return { id: prompt.id, hint: prompt.hint, used: usedIds.indexOf(prompt.id) !== -1 };
+        });
+        deck.history.push({ id: item.id, category: item.category, prompt: item.prompt, hint: item.hint, cycle: deck.cycle, remainingBefore: choices.length, board: board });
         deck.pending = { index: deck.history.length - 1, mode: 'draw' };
         save(next);
         return result(deck, deck.pending.index);
@@ -166,7 +194,7 @@
         var next = copy(state); active(next).cycle += 1; active(next).pending = null; save(next);
       },
       createDeck: function (name) {
-        if (!text(name, 40) || !Number.isSafeInteger(state.nextDeck + 1)) return false;
+        if (active(state).pending || !text(name, 40) || !Number.isSafeInteger(state.nextDeck + 1)) return false;
         var next = copy(state);
         var id = 'd' + next.nextDeck++;
         next.decks.push({ id: id, name: name, prompts: [], cycle: 0, history: [], pending: null });
@@ -210,11 +238,11 @@
         } catch (error) { return null; }
       },
       importJSON: function (raw) {
-        if (!writable || !this.previewImport(raw)) return false;
+        if (!storage || !this.previewImport(raw)) return false;
         var next = JSON.parse(raw);
         try { storage.setItem(key, JSON.stringify(next)); }
         catch (error) { warn('Import failed: saved data was not replaced.'); return false; }
-        state = next; return true;
+        state = next; writable = true; recovered(); return true;
       }
     };
   }

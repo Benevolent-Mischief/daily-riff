@@ -35,13 +35,14 @@
       }
       el('preview').textContent = 'Current: ' + summary(current) + '. Replacement: ' + summary(incoming) + '.';
     }
-    function action(label, callback) {
+    function action(label, item, callback) {
       var button = document.createElement('button');
       button.type = 'button'; button.textContent = label;
+      button.setAttribute('aria-label', label + ': ' + item.prompt);
       button.addEventListener('click', callback);
       return button;
     }
-    function render() {
+    function render(focus) {
       var config = deck.configuration();
       var current = deck.snapshot();
       var select = el('select');
@@ -55,29 +56,34 @@
       var list = el('list');
       list.textContent = '';
       if (!current.prompts.length) list.textContent = 'This deck has no prompts. Add one to draw.';
-      current.prompts.forEach(function (item) {
+      current.prompts.forEach(function (item, index) {
         var row = document.createElement('div');
         row.className = 'manage-item';
         var description = document.createElement('div');
         description.textContent = item.hint + ' · ' + item.category + ' · ' + item.prompt + (item.enabled ? '' : ' (disabled)');
         row.appendChild(description);
         if (current.id !== 'starter') {
-          row.appendChild(action('Edit', function () {
+          row.appendChild(action('Edit', item, function () {
             el('id').value = item.id; el('category').value = item.category;
             el('prompt').value = item.prompt; el('hint').value = item.hint; el('category').focus();
           }));
-          row.appendChild(action(item.enabled ? 'Disable' : 'Re-enable', function () {
-            deck.enablePrompt(item.id, !item.enabled); clearForm(); render(); changed();
+          row.appendChild(action(item.enabled ? 'Disable' : 'Re-enable', item, function () {
+            deck.enablePrompt(item.id, !item.enabled); clearForm(); render({ index: index }); changed();
           }));
-          row.appendChild(action('Remove', function () {
+          row.appendChild(action('Remove', item, function () {
             if (!root.confirm('Remove this prompt? Past draws remain in history.')) return;
-            deck.removePrompt(item.id); clearForm(); render(); changed();
+            deck.removePrompt(item.id); clearForm(); render({ index: index }); changed();
           }));
         }
         list.appendChild(row);
       });
       showPreview();
       changed();
+      if (focus) {
+        var rows = list.querySelectorAll('.manage-item');
+        var row = rows[Math.min(focus.index, rows.length - 1)];
+        (row ? row.querySelectorAll('button')[1] : el('category')).focus();
+      }
     }
     document.getElementById('manage-open').addEventListener('click', function () {
       message(''); clearForm(); render(); dialog.showModal();
