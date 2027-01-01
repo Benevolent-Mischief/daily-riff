@@ -1,6 +1,11 @@
 # daily-riff
 A mobile prompt board for spontaneous short videos.
 
+New draws save their ordered board and used tiles for replay. Older histories and
+backups without a board snapshot remain usable: replay reconstructs the board
+from currently enabled prompts and restores the drawn prompt, so removed or
+edited non-winning tiles and their original order may differ.
+
 ## First product trial
 
 [Issue #1](https://github.com/Benevolent-Mischief/daily-riff/issues/1) tracks the first draw and replay. This branch contains a design proposal only. Open [the static study](design/concept.html) locally in a browser and compare the highlighted “Oops” square with the reveal. See [the architecture decision and phone test plan](design/decision.md).
