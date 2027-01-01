@@ -227,6 +227,65 @@ test('selects allowlists independently for the reverse mismatch and two integrat
   checkPackagedFiles(buildPair(INTEGRATED_SHA, INTEGRATED_SHA), INTEGRATED_SHA, INTEGRATED_SHA);
 });
 
+test('accepts supported quoted and unquoted dependency attributes in either input', () => {
+  for (const revision of [LEGACY_SHA, INTEGRATED_SHA]) {
+    for (const side of ['main', 'preview']) {
+      const directory = tempDir();
+      const main = sourceRoot(directory, revision, 'main');
+      const preview = sourceRoot(directory, revision, 'preview');
+      const index = path.join(side === 'main' ? main : preview, 'docs', 'index.html');
+      const html = fs.readFileSync(index, 'utf8')
+        .replace("href='manifest.webmanifest'", 'HREF = manifest.webmanifest')
+        .replace("src='made-by.svg'", 'src="made-by.svg"')
+        .replace("src='deck.js'", 'SRC=./deck.js');
+      fs.writeFileSync(index, html);
+      const output = path.join(directory, 'site');
+      build(main, preview, output);
+      assert.equal(fs.readFileSync(path.join(output, side === 'main' ? '' : 'preview', 'index.html'), 'utf8'), html);
+    }
+  }
+});
+
+test('rejects base elements and unsafe or unsupported dependency markup before writing either input', () => {
+  const cases = [
+    ["<base href='/daily-riff/'>", /Base elements/],
+    ['<BASE target=_self>', /Base elements/],
+    ['<script src=../deck.js></script>', /must stay relative/],
+    ['<script src=/daily-riff/deck.js></script>', /must stay relative/],
+    ['<script src=https://cdn.invalid/deck.js></script>', /External app dependencies/],
+    ['<script src=unexpected.js></script>', /Unsupported or incomplete index.html dependencies/],
+    ['<img srcset=unexpected.js>', /Unsupported srcset/],
+    ['<iframe srcdoc="<script src=../deck.js></script>"></iframe>', /Unsupported srcdoc/],
+    ['<link href=../manifest.webmanifest>', /must stay relative/],
+    ['<img src=unexpected.svg>', /Unsupported or incomplete index.html dependencies/],
+    ['<script src=&#46;&#46;/deck.js></script>', /Unsupported app dependency/],
+    ['<script src=%2e%2e/deck.js></script>', /Unsupported app dependency/],
+    ['<script src=..\\deck.js></script>', /Unsupported app dependency/],
+    ['<script src></script>', /Unsupported app dependency/],
+    ['<script src=deck.js />', /Unsupported script markup/],
+    ["<script data-src='ignored'>fetch('unexpected.js')</script>", /Unexpected fetch dependencies/],
+    ["<script src='deck.js' src=../deck.js></script>", /Duplicate attribute/],
+    ['<script src="deck.js"src=../deck.js></script>', /Unsupported markup/],
+    ["<script src='unterminated", /Unsupported markup/]
+  ];
+  for (const revision of [LEGACY_SHA, INTEGRATED_SHA]) {
+    for (const side of ['main', 'preview']) {
+      const directory = tempDir();
+      const main = sourceRoot(directory, revision, 'main');
+      const preview = sourceRoot(directory, revision, 'preview');
+      const index = path.join(side === 'main' ? main : preview, 'docs', 'index.html');
+      const original = fs.readFileSync(index, 'utf8');
+      const output = path.join(directory, 'site');
+      fs.mkdirSync(output);
+      for (const [markup, error] of cases) {
+        fs.writeFileSync(index, `${original}\n${markup}`);
+        assert.throws(() => build(main, preview, output), error, `${side}: ${markup}`);
+        assert.deepEqual(fs.readdirSync(output), [], `${side}: ${markup} must not publish files`);
+      }
+    }
+  }
+});
+
 test('serves every packaged path from its own app root and redirects the preview path', async () => {
   const result = buildPair(LEGACY_SHA, INTEGRATED_SHA);
   checkPackagedFiles(result, LEGACY_SHA, INTEGRATED_SHA);

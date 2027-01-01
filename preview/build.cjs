@@ -79,9 +79,50 @@ function rejectSymlinks(directory) {
 
 function htmlDependencies(html) {
   const dependencies = [];
-  for (const tag of html.matchAll(/<(?:script|img|link|source|video|audio|iframe|object|embed)\b[^>]*>/gi)) {
-    for (const attribute of tag[0].matchAll(/\b(?:src|href|poster|data)\s*=\s*(['"])(.*?)\1/gi)) {
-      const value = attribute[2];
+  const scripts = [];
+  const tags = /<(base|script|img|link|source|video|audio|iframe|object|embed)(?=[\t\n\f\r />])/gi;
+  for (const tag of html.matchAll(tags)) {
+    if (tag[1].toLowerCase() === 'base') fail('Base elements are not allowed in index.html');
+    let position = tag.index + tag[0].length;
+    const attributes = new Set();
+    while (true) {
+      const whitespace = /^[\t\n\f\r ]+/.exec(html.slice(position));
+      if (whitespace) position += whitespace[0].length;
+      if (html[position] === '>') break;
+      if (html.slice(position, position + 2) === '/>') break;
+      if (!whitespace) fail('Unsupported markup in index.html');
+      const name = /^[^\t\n\f\r />="'`<]+/.exec(html.slice(position));
+      if (!name) fail('Unsupported markup in index.html');
+      position += name[0].length;
+      const attribute = name[0].toLowerCase();
+      if (attributes.has(attribute)) fail(`Duplicate attribute in index.html: ${attribute}`);
+      attributes.add(attribute);
+      const equals = /^[\t\n\f\r ]*=/.exec(html.slice(position));
+      let value;
+      if (equals) {
+        position += equals[0].length;
+        const space = /^[\t\n\f\r ]*/.exec(html.slice(position))[0];
+        position += space.length;
+        const quote = html[position];
+        if (quote === "'" || quote === '"') {
+          const end = html.indexOf(quote, position + 1);
+          if (end === -1) fail('Unsupported markup in index.html');
+          value = html.slice(position + 1, end);
+          position = end + 1;
+        } else {
+          const unquoted = /^[^\t\n\f\r >"'`<=]+/.exec(html.slice(position));
+          if (!unquoted) fail('Unsupported markup in index.html');
+          value = unquoted[0];
+          position += value.length;
+        }
+      }
+      if (attribute === 'srcset' || attribute === 'srcdoc') {
+        fail(`Unsupported ${attribute} dependency in index.html`);
+      }
+      if (!['src', 'href', 'poster', 'data'].includes(attribute)) continue;
+      if (value === undefined || /[&%\\\u0000-\u0020\u007f]/.test(value)) {
+        fail('Unsupported app dependency in index.html');
+      }
       if (!value || value.startsWith('#')) continue;
       if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(value)) {
         fail(`External app dependencies are not allowed: ${value}`);
@@ -101,19 +142,20 @@ function htmlDependencies(html) {
       }
       dependencies.push(url.pathname.slice(1));
     }
+    if (tag[1].toLowerCase() === 'script') {
+      if (html[position] !== '>') fail('Unsupported script markup in index.html');
+      const close = /<\/script(?=[\t\n\f\r />])[^>]*>/gi;
+      close.lastIndex = position + 1;
+      const end = close.exec(html);
+      if (!end || !/^<\/script[\t\n\f\r ]*>$/i.test(end[0])) fail('Unsupported script markup in index.html');
+      if (!attributes.has('src')) scripts.push(html.slice(position + 1, end.index));
+    }
   }
-  return [...new Set(dependencies)].sort();
+  return { dependencies: [...new Set(dependencies)].sort(), scripts: scripts.join('\n') };
 }
 
 function staticReferences(source, expression) {
   return [...source.matchAll(expression)].map((match) => match[2]).sort();
-}
-
-function inlineScripts(html) {
-  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)]
-    .filter((match) => !/\bsrc\s*=/i.test(match[1]))
-    .map((match) => match[2])
-    .join('\n');
 }
 
 function assertStaticReferences(name, source) {
@@ -155,11 +197,11 @@ function sourceFiles(root) {
   rejectSymlinks(docs);
 
   const index = regularFile(path.join(docs, 'index.html')).toString('utf8');
-  const dependencies = htmlDependencies(index);
+  const { dependencies, scripts } = htmlDependencies(index);
   if (/<style\b[^>]*>[\s\S]*?(?:\burl\s*\(|@import\b)/i.test(index)) {
     fail('Unexpected stylesheet dependencies in index.html');
   }
-  assertStaticReferences('index.html', inlineScripts(index));
+  assertStaticReferences('index.html', scripts);
   const profiles = [
     { name: 'legacy', files: LEGACY_FILES, html: LEGACY_HTML_FILES },
     { name: 'integrated', files: INTEGRATED_FILES, html: INTEGRATED_HTML_FILES }
