@@ -368,6 +368,12 @@
       announcement.textContent = deck.view().remaining + ' prompts available before this draw';
       capture.focus({ preventScroll: true });
 
+      var landed = false;
+      function landingChime() {
+        if (landed) return;
+        landed = true;
+        cue(chime);
+      }
       function finish() {
         // Leave sound alone: the chime may still be playing or waiting for audio to resume.
         clearTimeout(stepTimer);
@@ -381,17 +387,17 @@
         reveal.focus({ preventScroll: true });
         back.textContent = 'Return to board';
         announcement.textContent = winner.textContent + ': ' + record.prompt;
+        if (animate) landingChime();
       }
       if (!animate || reducedMotion.matches) {
         finish();
-        if (animate) cue(chime);
         return;
       }
       // Follow the same path on replay. Slow down before landing on the chosen tile.
       var path = [0, 1, 7, 3, 9, 13, 19, 23, 22, 16, 10, 11, 12].map(function (index) { return cells[index]; }).filter(function (cell) { return cell && cell !== winner; });
       var step = 0;
       function advance() {
-        if (step === path.length) { highlight(winner); cue(chime); return; }
+        if (step === path.length) { highlight(winner); landingChime(); return; }
         highlight(path[step]);
         cue(tick);
         step += 1;
