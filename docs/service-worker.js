@@ -3,10 +3,14 @@
 var scopeUrl = new URL(self.registration.scope);
 var appRoot = new URL('./', scopeUrl);
 var scopeCachePrefix = 'daily-riff-shell:' + encodeURIComponent(appRoot.pathname) + ':';
-var cacheName = scopeCachePrefix + 'v1';
+var cacheName = scopeCachePrefix + 'v2';
 var appShell = [
   appRoot.href,
   new URL('deck.js', appRoot).href,
+  new URL('decks.js', appRoot).href,
+  new URL('manage-decks.js', appRoot).href,
+  new URL('challenge.js', appRoot).href,
+  new URL('challenge-ui.js', appRoot).href,
   new URL('offline.js', appRoot).href,
   new URL('made-by.svg', appRoot).href,
   new URL('manifest.webmanifest', appRoot).href
