@@ -110,7 +110,7 @@ function staticReferences(source, expression) {
 }
 
 function inlineScripts(html) {
-  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
+  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)]
     .filter((match) => !/\bsrc\s*=/i.test(match[1]))
     .map((match) => match[2])
     .join('\n');
