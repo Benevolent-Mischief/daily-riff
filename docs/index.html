@@ -216,6 +216,7 @@
     var soundEnabled = false;
     var audioContext = null;
     var audioNodes = [];
+    var pendingCue = null;
     try { soundEnabled = !!storage && storage.getItem(soundKey) === 'on'; } catch (error) {}
     function updateSound() {
       sound.setAttribute('aria-pressed', String(soundEnabled));
@@ -224,6 +225,7 @@
     updateSound();
     sound.addEventListener('click', function () {
       soundEnabled = !soundEnabled;
+      stopSound();
       updateSound();
       try { if (storage) storage.setItem(soundKey, soundEnabled ? 'on' : 'off'); } catch (error) {}
     });
@@ -233,9 +235,9 @@
         var AudioContext = window.AudioContext || window.webkitAudioContext;
         if (!AudioContext) return;
         if (!audioContext || audioContext.state === 'closed') audioContext = new AudioContext();
-        if (audioContext.state === 'suspended') {
+        if (audioContext.state !== 'running') {
           var resumed = audioContext.resume();
-          if (resumed && typeof resumed.catch === 'function') resumed.catch(function () {});
+          if (resumed && typeof resumed.then === 'function') resumed.then(playPendingCue, function () {});
         }
       } catch (error) { audioContext = null; }
     }
@@ -270,11 +272,26 @@
         }
       }
     }
+    function playPendingCue() {
+      if (!pendingCue || !audioContext || audioContext.state !== 'running') return;
+      var play = pendingCue;
+      pendingCue = null;
+      play();
+    }
+    // Only the latest cue waits for audio to resume, so missed ticks never pile up.
+    function cue(play) {
+      pendingCue = play;
+      playPendingCue();
+    }
+    function tick() {
+      tone(680, 0, 0.035, 0.015, 'triangle');
+    }
     function chime() {
       tone(392, 0, 0.22, 0.025, 'sine');
       tone(523.25, 0.09, 0.26, 0.025, 'sine');
     }
     function stopSound() {
+      pendingCue = null;
       audioNodes.splice(0).forEach(function (node) {
         try { node.stop(); } catch (error) {}
       });
@@ -352,7 +369,8 @@
       capture.focus({ preventScroll: true });
 
       function finish() {
-        stop();
+        // Leave sound alone: the chime may still be playing or waiting for audio to resume.
+        clearTimeout(stepTimer);
         highlight(winner);
         category.textContent = record.category.toUpperCase();
         prompt.textContent = record.prompt;
@@ -366,16 +384,16 @@
       }
       if (!animate || reducedMotion.matches) {
         finish();
-        if (animate) chime();
+        if (animate) cue(chime);
         return;
       }
       // Follow the same path on replay. Slow down before landing on the chosen tile.
       var path = [0, 1, 7, 3, 9, 13, 19, 23, 22, 16, 10, 11, 12].map(function (index) { return cells[index]; }).filter(function (cell) { return cell && cell !== winner; });
       var step = 0;
       function advance() {
-        if (step === path.length) { highlight(winner); chime(); return; }
+        if (step === path.length) { highlight(winner); cue(chime); return; }
         highlight(path[step]);
-        tone(680, 0, 0.035, 0.015, 'triangle');
+        cue(tick);
         step += 1;
         stepTimer = setTimeout(advance, 65 + 75 * Math.pow(step / path.length, 3));
       }

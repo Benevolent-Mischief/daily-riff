@@ -27,6 +27,8 @@ function app(options = {}) {
   let time = 0;
   let nextTimer = 0;
   let contexts = 0;
+  let context;
+  const resumes = [];
   function element(id) {
     if (!elements[id]) {
       const classes = new Set();
@@ -51,12 +53,19 @@ function app(options = {}) {
   class AudioContext {
     constructor() {
       contexts++;
+      context = this;
       if (options.audioThrows) throw Error('unavailable');
       this.state = options.suspended ? 'suspended' : 'running';
       this.destination = {};
     }
     get currentTime() { return time / 1000; }
-    resume() { return Promise.reject(Error('blocked')); }
+    resume() {
+      if (!options.deferred) return Promise.reject(Error('blocked'));
+      return new Promise((resolve, reject) => resumes.push({
+        resolve: () => { this.state = 'running'; resolve(); },
+        reject: () => reject(Error('blocked'))
+      }));
+    }
     createGain() {
       return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} };
     }
@@ -102,7 +111,13 @@ function app(options = {}) {
     time = until;
   }
   return {
-    element, listeners, notes, store, advance,
+    element, listeners, notes, store, advance, resumes,
+    suspend() { context.state = 'suspended'; },
+    async settle(index, outcome = 'resolve') {
+      resumes[index][outcome]();
+      await new Promise(resolve => setImmediate(resolve));
+    },
+    frequencies: () => notes.map(note => note.frequency),
     contexts: () => contexts,
     click(id) { element(id).click({ detail: 1 }); }
   };
@@ -194,4 +209,94 @@ test('reduced motion, restoration and unavailable audio or storage fail quietly'
   a.click('draw');
   a.advance(1500);
   assert.equal(a.element('reveal').hidden, false);
+});
+
+function deferred(options = {}) {
+  return app({ suspended: true, deferred: true, storage: storage({ [deckModule.key + '.sound.v1']: 'on' }), ...options });
+}
+
+test('reduced motion chimes once after a deferred resume on draw and replay', async () => {
+  const a = deferred({ reduced: true });
+  a.click('draw');
+  assert.equal(a.resumes.length, 1);
+  assert.equal(a.element('reveal').hidden, false);
+  assert.equal(a.notes.length, 0);
+  await a.settle(0);
+  assert.deepEqual(a.frequencies(), [392, 523.25]);
+  a.click('back');
+  a.suspend();
+  a.click('replay');
+  assert.equal(a.resumes.length, 2);
+  assert.equal(a.notes.length, 2);
+  await a.settle(1);
+  assert.deepEqual(a.frequencies(), [392, 523.25, 392, 523.25]);
+});
+
+test('deferred resume plays only the latest cue without delaying the reveal', async () => {
+  for (const delay of [0, 500]) {
+    const a = deferred();
+    a.click('draw');
+    a.advance(delay);
+    assert.equal(a.notes.length, 0);
+    await a.settle(0);
+    assert.deepEqual(a.frequencies(), [680]);
+    a.advance(1500 - delay);
+    assert.equal(a.element('reveal').hidden, false);
+    assert.deepEqual(a.frequencies().slice(-2), [392, 523.25]);
+    assert.equal(a.frequencies().filter(frequency => frequency === 392).length, 1);
+  }
+  const late = deferred();
+  late.click('draw');
+  late.advance(1500);
+  assert.equal(late.element('reveal').hidden, false);
+  await late.settle(0);
+  assert.deepEqual(late.frequencies(), [392, 523.25]);
+  assert.ok(late.notes.every(note => !note.cancelled));
+  const justBeforeReveal = deferred();
+  justBeforeReveal.click('draw');
+  justBeforeReveal.advance(1400);
+  await justBeforeReveal.settle(0);
+  justBeforeReveal.advance(100);
+  assert.deepEqual(justBeforeReveal.frequencies(), [392, 523.25]);
+  assert.ok(justBeforeReveal.notes.every(note => !note.cancelled));
+});
+
+test('cancel, reset and mute drop cues waiting for audio to resume', async () => {
+  const actions = {
+    cancel: a => a.listeners.keydown({ key: 'Escape', preventDefault() {} }),
+    reset: a => a.click('reset-confirm'),
+    mute: a => a.click('sound'),
+    muteThenUnmute: a => { a.click('sound'); a.click('sound'); }
+  };
+  for (const reduced of [false, true]) {
+    for (const [name, action] of Object.entries(actions)) {
+      const a = deferred({ reduced });
+      a.click('draw');
+      action(a);
+      await a.settle(0);
+      assert.equal(a.notes.length, 0, name);
+    }
+  }
+});
+
+test('a replacement presentation gets one cue when both resumes settle', async () => {
+  const a = deferred({ reduced: true });
+  a.click('draw');
+  a.click('back');
+  a.click('replay');
+  await a.settle(0);
+  await a.settle(1);
+  assert.deepEqual(a.frequencies(), [392, 523.25]);
+});
+
+test('a rejected resume stays quiet and does not leave cues behind', async () => {
+  const a = deferred({ reduced: true });
+  a.click('draw');
+  await a.settle(0, 'reject');
+  assert.equal(a.element('reveal').hidden, false);
+  assert.equal(a.notes.length, 0);
+  a.click('back');
+  a.click('replay');
+  await a.settle(1);
+  assert.deepEqual(a.frequencies(), [392, 523.25]);
 });
