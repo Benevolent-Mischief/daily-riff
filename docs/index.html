@@ -217,6 +217,8 @@
     var audioContext = null;
     var audioNodes = [];
     var pendingCue = null;
+    var pendingSparkle = false;
+    var sparkleTimer;
     try { soundEnabled = !!storage && storage.getItem(soundKey) === 'on'; } catch (error) {}
     function updateSound() {
       sound.setAttribute('aria-pressed', String(soundEnabled));
@@ -237,7 +239,7 @@
         if (!audioContext || audioContext.state === 'closed') audioContext = new AudioContext();
         if (audioContext.state !== 'running') {
           var resumed = audioContext.resume();
-          if (resumed && typeof resumed.then === 'function') resumed.then(playPendingCue, function () {});
+          if (resumed && typeof resumed.then === 'function') resumed.then(playPendingCues, function () {});
         }
       } catch (error) { audioContext = null; }
     }
@@ -272,16 +274,24 @@
         }
       }
     }
-    function playPendingCue() {
-      if (!pendingCue || !audioContext || audioContext.state !== 'running') return;
-      var play = pendingCue;
-      pendingCue = null;
-      play();
+    function playPendingCues() {
+      if (!audioContext || audioContext.state !== 'running') return;
+      if (pendingCue) {
+        var play = pendingCue;
+        pendingCue = null;
+        play();
+      }
+      if (pendingSparkle) {
+        pendingSparkle = false;
+        clearTimeout(sparkleTimer);
+        sparkleTimer = null;
+        sparkle();
+      }
     }
     // Only the latest cue waits for audio to resume, so missed ticks never pile up.
     function cue(play) {
       pendingCue = play;
-      playPendingCue();
+      playPendingCues();
     }
     function tick() {
       tone(680, 0, 0.035, 0.015, 'triangle');
@@ -290,8 +300,29 @@
       tone(392, 0, 0.22, 0.025, 'sine');
       tone(523.25, 0.09, 0.26, 0.025, 'sine');
     }
+    function sparkle() {
+      tone(880, 0, 0.16, 0.012, 'sine');
+      tone(1174.66, 0.1, 0.18, 0.012, 'sine');
+      tone(1568, 0.2, 0.2, 0.01, 'sine');
+    }
+    function revealSparkle() {
+      if (!soundEnabled) return;
+      if (audioContext && audioContext.state === 'running') {
+        sparkle();
+        return;
+      }
+      pendingSparkle = true;
+      clearTimeout(sparkleTimer);
+      sparkleTimer = setTimeout(function () {
+        pendingSparkle = false;
+        sparkleTimer = null;
+      }, 450);
+    }
     function stopSound() {
       pendingCue = null;
+      pendingSparkle = false;
+      clearTimeout(sparkleTimer);
+      sparkleTimer = null;
       audioNodes.splice(0).forEach(function (node) {
         try { node.stop(); } catch (error) {}
       });
@@ -388,6 +419,7 @@
         back.textContent = 'Return to board';
         announcement.textContent = winner.textContent + ': ' + record.prompt;
         if (animate) landingChime();
+        if (animate && !reducedMotion.matches) revealSparkle();
       }
       if (!animate || reducedMotion.matches) {
         finish();

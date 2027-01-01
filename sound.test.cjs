@@ -73,6 +73,7 @@ function app(options = {}) {
       const note = { cancelled: false };
       notes.push(note);
       return {
+        set type(value) { note.type = value; },
         frequency: { setValueAtTime(value) { note.frequency = value; } },
         connect() {}, disconnect() {},
         start(at) { note.start = at; },
@@ -112,6 +113,7 @@ function app(options = {}) {
   }
   return {
     element, listeners, notes, store, advance, resumes,
+    now: () => time / 1000,
     suspend() { context.state = 'suspended'; },
     async settle(index, outcome = 'resolve') {
       resumes[index][outcome]();
@@ -139,7 +141,7 @@ test('sound is opt-in, persisted separately and follows draw and replay highligh
   assert.equal(a.notes.length, 1);
   assert.equal(a.notes[0].frequency, 680);
   a.advance(1500);
-  assert.deepEqual(a.notes.slice(-2).map(note => note.frequency), [392, 523.25]);
+  assert.deepEqual(a.notes.slice(-5).map(note => note.frequency), [392, 523.25, 880, 1174.66, 1568]);
   assert.equal(a.frequencies().filter(frequency => frequency === 392).length, 1);
   assert.ok(a.notes.length > 3);
   const count = a.notes.length;
@@ -168,6 +170,27 @@ test('preview preference does not read or write the production preference', () =
   preview.click('sound');
   assert.equal(store.getItem(previewKey + '.sound.v1'), 'off');
   assert.equal(store.getItem(deckModule.key + '.sound.v1'), 'on');
+});
+
+test('draw and replay sparkle at reveal with a short ascending cluster', () => {
+  for (const action of ['draw', 'replay']) {
+    const a = app({ storage: storage({ [deckModule.key + '.sound.v1']: 'on' }) });
+    if (action === 'replay') {
+      a.click('draw');
+      a.advance(1500);
+      a.click('back');
+    }
+    const start = a.now();
+    a.click(action);
+    a.advance(1500);
+    const sparkle = a.notes.slice(-3);
+    assert.deepEqual(sparkle.map(note => note.frequency), [880, 1174.66, 1568]);
+    sparkle.forEach((note, index) => {
+      assert.equal(note.start, start + 1.5 + index * 0.1);
+      assert.ok(Math.abs(note.end - note.start - [0.16, 0.18, 0.2][index]) < 0.000001);
+    });
+    assert.ok(sparkle.every(note => note.type === 'sine'));
+  }
 });
 
 test('cancel and reset silence pending cues', () => {
@@ -227,7 +250,7 @@ test('slow draw and replay land once when the reveal overtakes the animation', (
     assert.equal(a.frequencies().slice(start).includes(392), false);
     a.advance(1);
     assert.equal(a.element('reveal').hidden, false);
-    assert.deepEqual(a.frequencies().slice(start).slice(-2), [392, 523.25]);
+    assert.deepEqual(a.frequencies().slice(start).slice(-5), [392, 523.25, 880, 1174.66, 1568]);
     a.advance(3000);
     assert.equal(a.frequencies().slice(start).filter(frequency => frequency === 392).length, 1);
     a.click('back');
@@ -249,7 +272,7 @@ test('slow draw and replay land after resume unless muted, dismissed, reset or r
       assert.equal(a.notes.length, 0);
       if (!['resolve', 'reject'].includes(outcome)) a.click(outcome);
       await a.settle(action === 'draw' ? 0 : 1, outcome === 'reject' ? 'reject' : 'resolve');
-      const expected = outcome === 'resolve' ? [392, 523.25] : [];
+      const expected = outcome === 'resolve' ? [392, 523.25, 880, 1174.66, 1568] : [];
       assert.deepEqual(a.frequencies(), expected, `${action}: ${outcome}`);
       a.advance(3000);
       assert.deepEqual(a.frequencies(), expected, `${action}: ${outcome}`);
@@ -284,7 +307,7 @@ test('deferred resume plays only the latest cue without delaying the reveal', as
     assert.deepEqual(a.frequencies(), [680]);
     a.advance(1500 - delay);
     assert.equal(a.element('reveal').hidden, false);
-    assert.deepEqual(a.frequencies().slice(-2), [392, 523.25]);
+    assert.deepEqual(a.frequencies().slice(-5), [392, 523.25, 880, 1174.66, 1568]);
     assert.equal(a.frequencies().filter(frequency => frequency === 392).length, 1);
   }
   const late = deferred();
@@ -292,15 +315,51 @@ test('deferred resume plays only the latest cue without delaying the reveal', as
   late.advance(1500);
   assert.equal(late.element('reveal').hidden, false);
   await late.settle(0);
-  assert.deepEqual(late.frequencies(), [392, 523.25]);
+  assert.deepEqual(late.frequencies(), [392, 523.25, 880, 1174.66, 1568]);
   assert.ok(late.notes.every(note => !note.cancelled));
   const justBeforeReveal = deferred();
   justBeforeReveal.click('draw');
   justBeforeReveal.advance(1400);
   await justBeforeReveal.settle(0);
   justBeforeReveal.advance(100);
-  assert.deepEqual(justBeforeReveal.frequencies(), [392, 523.25]);
+  assert.deepEqual(justBeforeReveal.frequencies(), [392, 523.25, 880, 1174.66, 1568]);
   assert.ok(justBeforeReveal.notes.every(note => !note.cancelled));
+  const expiredSparkle = deferred();
+  expiredSparkle.click('draw');
+  expiredSparkle.advance(1951);
+  await expiredSparkle.settle(0);
+  assert.deepEqual(expiredSparkle.frequencies(), [392, 523.25]);
+});
+
+test('dismissal cancels active and resume-pending sparkle cues', async () => {
+  for (const action of ['back', 'reset-confirm', 'sound']) {
+    const active = app({ storage: storage({ [deckModule.key + '.sound.v1']: 'on' }) });
+    active.click('draw');
+    active.advance(1500);
+    assert.deepEqual(active.frequencies().slice(-3), [880, 1174.66, 1568]);
+    active.click(action);
+    assert.ok(active.notes.every(note => note.cancelled), action);
+    const count = active.notes.length;
+    active.advance(1000);
+    assert.equal(active.notes.length, count, action);
+  }
+
+  const replacement = app({ storage: storage({ [deckModule.key + '.sound.v1']: 'on' }) });
+  replacement.click('draw');
+  replacement.advance(1500);
+  const originalCount = replacement.notes.length;
+  replacement.click('back');
+  replacement.click('draw');
+  replacement.advance(1500);
+  assert.ok(replacement.notes.slice(0, originalCount).every(note => note.cancelled));
+  assert.deepEqual(replacement.frequencies().slice(-5), [392, 523.25, 880, 1174.66, 1568]);
+
+  const pending = deferred();
+  pending.click('draw');
+  pending.advance(1500);
+  pending.click('back');
+  await pending.settle(0);
+  assert.deepEqual(pending.frequencies(), []);
 });
 
 test('cancel, reset and mute drop cues waiting for audio to resume', async () => {
