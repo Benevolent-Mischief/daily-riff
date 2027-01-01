@@ -1,0 +1,10 @@
+{
+  "name": "The Daily Riff",
+  "short_name": "Daily Riff",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0a0a12",
+  "theme_color": "#0a0a12",
+  "id": "/daily-riff/preview/"
+}

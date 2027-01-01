@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang='en'>
+<head>
+  <meta charset='utf-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'>
+  <meta name='theme-color' content='#0a0a12'>
+  <meta name='apple-mobile-web-app-capable' content='yes'>
+  <link rel='manifest' href='manifest.webmanifest'>
+  <title>The Daily Riff</title>
+  <style>
+    :root { color-scheme: dark; --ink: #0a0a12; --violet: #7c3aed; --pink: #ec4899; --cyan: #22d3ee; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--ink); color: white; font: 700 16px Arial, sans-serif; }
+    main {
+      overflow-x: clip; min-height: 100vh; min-height: 100dvh; display: grid; justify-items: center; align-content: center;
+      padding: max(10px, env(safe-area-inset-top)) 0 max(10px, env(safe-area-inset-bottom));
+      background: radial-gradient(ellipse at 100% 45%, #7c3aed66, transparent 60%),
+        radial-gradient(ellipse at 0 70%, #ec489939, transparent 50%), var(--ink);
+    }
+    .scene { width: min(100%, 480px, max(250px, (100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 130px) * .66)); container-type: inline-size; text-align: center; }
+    .logo { font: italic 1000 13cqw/.94 Arial, sans-serif; letter-spacing: -1cqw; margin: 0; transform: rotate(-5deg); text-shadow: 0 1cqw var(--pink); }
+    #board .logo { margin-inline: 4%; }
+    .logo small { display: block; font-size: 4cqw; letter-spacing: .5cqw; }
+    .logo b { color: var(--cyan); }
+    .deck-label { margin: 4cqw 4% 2cqw; text-align: left; font-size: 3.6cqw; }
+    .grid { margin-inline: 4%; display: grid; grid-template-columns: repeat(5, 1fr); gap: 1.25cqw; }
+    .cell { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; border-radius: 3cqw; background: white; color: var(--ink); font-size: 3.75cqw; letter-spacing: -.16cqw; overflow-wrap: anywhere; word-break: break-all; }
+    .cell:nth-child(4n) { background: var(--pink); }
+    .cell:nth-child(4n + 2) { background: var(--violet); color: white; }
+    .cell.used { filter: saturate(.55); text-decoration: line-through; }
+    .cell.selected { opacity: 1; filter: none; text-decoration: none; background: var(--cyan); color: var(--ink); transform: rotate(-7deg); outline: .7cqw solid white; outline-offset: .35cqw; position: relative; z-index: 1; }
+    .reveal { position: fixed; inset: 0; z-index: 4; display: grid; justify-items: center; overflow: auto; padding: max(24px, env(safe-area-inset-top)) 0 max(24px, env(safe-area-inset-bottom)); background: radial-gradient(#0a0a1233 .8px, transparent 1px) 0 0 / 4px 4px, linear-gradient(170deg, var(--ink) 20%, #35136d 57%, var(--violet) 68%, var(--pink) 79%, var(--cyan) 93%); }
+    .reveal:focus-visible { outline-offset: -4px; }
+    .reveal .scene { width: min(84%, 52dvh, 480px); margin: auto; }
+    .reveal .logo { font-size: 7cqw; letter-spacing: -.4cqw; text-shadow: none; margin-bottom: 12cqw; }
+    .reveal h2 { padding-inline: 5%; text-wrap: balance; font-size: 11cqw; line-height: .98; letter-spacing: -.72cqw; margin: 8cqw 0; overflow-wrap: anywhere; }
+    .reveal em { display: inline-block; max-width: 90%; overflow-wrap: anywhere; background: var(--cyan); color: var(--ink); padding: 2cqw 5cqw; border-radius: 10cqw; transform: rotate(-6deg); font-size: 4cqw; }
+    .reveal strong { width: fit-content; margin: auto; display: block; font-size: 18cqw; transform: rotate(12deg); }
+    [hidden] { display: none !important; }
+    button { color: white; background: var(--ink); font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    .controls { margin: 3cqw 4% 0; display: flex; flex-wrap: wrap; gap: 1.5cqw; }
+    .controls button, #tools button, dialog button { min-height: 44px; border: 1px solid #918ba6; border-radius: 30px; padding: 6px 12px; }
+    .controls button { flex: 1; padding-inline: 2cqw; font-size: clamp(12px, 3.5cqw, 16px); }
+    .controls #draw { flex-basis: 100%; font-size: clamp(17px, 5cqw, 23px); background: var(--cyan); color: var(--ink); border: none; }
+    :focus-visible { outline: 3px solid var(--pink); outline-offset: 3px; }
+    .badge { display: block; width: min(48%, 190px); margin: 3cqw auto 0; }
+    #capture { position: fixed; inset: 0; z-index: 3; width: 100%; height: 100%; border: none; background: transparent; }
+    #capture:focus-visible { outline-offset: -4px; }
+    #capture.pointer-reveal { outline: none; }
+    #tools { position: fixed; z-index: 5; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); max-width: 460px; margin: auto; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 10px; border-radius: 16px; background: #0a0a12f2; }
+    .playing { position: fixed; inset: 0; z-index: 1; overflow: hidden; }
+    .playing #board { width: min(100%, 480px, 72dvh); }
+    .playing .controls, .playing .badge, .playing .deck-label, .playing #warning, .playing .offline-status, .playing .challenge-board { display: none; }
+    .playing .grid { margin-top: 9cqw; }
+    .count { margin: 2cqw 4% 0; font-size: clamp(13px, 3.8cqw, 18px); }
+    .offline-status { margin: 1cqw 4% 0; color: #c5bfd4; font-size: clamp(11px, 3cqw, 13px); }
+    #warning { position: relative; z-index: 5; width: min(96%, 480px); margin: 0 0 6px; padding: 6px 10px; border: 1px solid var(--pink); border-radius: 10px; background: var(--ink); font-size: 12px; line-height: 1.3; }
+    dialog { width: min(92vw, 460px); max-height: 82dvh; overflow: auto; border: 1px solid #918ba6; border-radius: 16px; padding: 20px; color: white; background: #12111d; }
+    dialog::backdrop { background: #05040bd9; }
+    dialog h2 { margin-top: 0; font-size: 22px; }
+    .dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+    .history-list { display: grid; gap: 8px; }
+    dialog .history-item { width: 100%; border-radius: 10px; text-align: left; line-height: 1.3; }
+    .history-item small { display: block; color: #c5bfd4; }
+    .challenge-board { margin: 2cqw 4% 0; font-size: 14px; overflow-wrap: anywhere; }
+    .challenge-board p { margin: 4px 0; }
+    .challenge-board button { min-height: 44px; border: 1px solid #918ba6; border-radius: 30px; padding: 6px 12px; }
+    .challenge-form { display: grid; gap: 12px; }
+    .challenge-form label { display: grid; gap: 5px; }
+    .challenge-form input:not([type=checkbox]) { width: 100%; min-height: 44px; font: inherit; padding: 8px; }
+    .challenge-form .check { display: flex; align-items: center; gap: 8px; }
+    .challenge-form input[type=checkbox] { width: 22px; height: 22px; }
+    #challenge-warning, #challenge-dialog-warning { color: #ffb6db; }
+    .manage-fields { display: grid; gap: 8px; margin: 12px 0; }
+    .manage-fields label { display: grid; gap: 4px; }
+    .manage-fields input, .manage-fields select { width: 100%; padding: 8px; font: inherit; }
+    .manage-list { display: grid; gap: 8px; }
+    .manage-item { border: 1px solid #918ba6; border-radius: 10px; padding: 10px; overflow-wrap: anywhere; }
+    .manage-item button { margin: 4px 4px 0 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .playing .cell { transition: transform 95ms; }
+      .playing .selected { transform: rotate(-6deg) scale(1.13); box-shadow: 0 0 6cqw #22d3eeaa; }
+      .reveal h2 { animation: arrive 330ms cubic-bezier(.2,.9,.3,1.25); }
+      .reveal strong { animation: spin 450ms ease-out; }
+      @keyframes arrive { from { opacity: 0; transform: translateY(5cqw) scale(.78); } }
+      @keyframes spin { from { transform: rotate(-135deg) scale(.25); } }
+    }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (max-height: 570px) { .badge { width: min(34%, 130px); margin-top: 2cqw; } .deck-label { margin-top: 2cqw; } .count { margin-top: 1cqw; } }
+  </style>
+</head>
+<body>
+<main id='stage'>
+  <p id='warning' role='alert' hidden></p>
+  <section class='scene' id='board' aria-label='Prompt board'>
+    <h1 class='logo'><small>THE DAILY</small>Riff<b>✦</b></h1>
+    <p class='deck-label'>THE ORIGINAL DECK</p>
+    <div class='grid'>
+      <span class='cell' data-id='p01'>Find</span><span class='cell' data-id='p02'>Shift</span><span class='cell' data-id='p03'>Dare</span><span class='cell' data-id='p04'>Hill</span><span class='cell' data-id='p05'>Win</span>
+      <span class='cell' data-id='p06'>Build</span><span class='cell' data-id='p07'>Advice</span><span class='cell' data-id='p08'>Doubt</span><span class='cell' data-id='p09'>Myth</span><span class='cell' data-id='p10'>Hero</span>
+      <span class='cell' data-id='p11'>Flop</span><span class='cell' data-id='p12'>Habit</span><span class='cell' data-id='p13'>Oops</span><span class='cell' data-id='p14'>Why</span><span class='cell' data-id='p15'>Later</span>
+      <span class='cell' data-id='p16'>Hype</span><span class='cell' id='who' data-id='p17'>Who</span><span class='cell' id='joy' data-id='p18'>Joy</span><span class='cell' data-id='p19'>Pride</span><span class='cell' data-id='p20'>Dive</span>
+      <span class='cell' data-id='p21'>Basics</span><span class='cell' data-id='p22'>Learn</span><span class='cell' data-id='p23'>Ready</span><span class='cell' data-id='p24'>Gift</span><span class='cell' data-id='p25'>Buy</span>
+    </div>
+    <p class='count' id='remaining'></p>
+    <p class='offline-status' id='offline-status' role='status' aria-live='polite'>Preparing offline access…</p>
+    <div class='challenge-board'>
+      <p id='challenge-personal'></p>
+      <div id='challenge-summary' hidden><p id='challenge-count'></p></div>
+      <button id='challenge-today' type='button'>Mark today published</button>
+      <p id='challenge-warning' role='alert'></p>
+    </div>
+    <div class='controls'>
+      <button id='draw' type='button'>Draw a riff ✦</button>
+      <button id='replay' type='button'>Replay latest</button>
+      <button id='history-open' type='button'>History</button>
+      <button id='reset-open' type='button'>Reset deck</button>
+      <button id='challenge-open' type='button'>Challenge settings</button>
+      <button id='manage-open' type='button'>Manage decks</button>
+      <button id='sound' type='button' aria-label='Sound' aria-pressed='false'>Sound: off</button>
+    </div>
+    <img class='badge' src='made-by.svg' alt='Made by Benevolent Mischief'>
+  </section>
+  <section class='reveal' id='reveal' aria-label='Prompt reveal; scroll for more text, tap or press Enter to show controls' tabindex='0' hidden>
+    <div class='scene'>
+      <p class='logo'>The Daily Riff <b>✦</b></p>
+      <em id='category'></em>
+      <h2 id='prompt'></h2>
+      <strong aria-hidden='true'>✦</strong>
+    </div>
+  </section>
+  <button id='capture' type='button' aria-label='Show or hide controls' hidden></button>
+  <div id='tools' hidden>
+    <button id='back' type='button'>Return to board</button>
+    <button id='reset-live' type='button'>Reset deck</button>
+    <button id='fullscreen' type='button' hidden>Full screen</button>
+  </div>
+  <div class='sr-only' id='announcement' role='status' aria-atomic='true'></div>
+</main>
+<dialog id='history-dialog' aria-labelledby='history-title'>
+  <h2 id='history-title'>Draw history</h2>
+  <p>Choose a past draw to replay it.</p>
+  <div class='history-list' id='history-list'></div>
+  <div class='dialog-actions'><button type='button' data-close='history-dialog'>Close</button></div>
+</dialog>
+<dialog id='reset-dialog' aria-labelledby='reset-title'>
+  <h2 id='reset-title'>Reset this deck?</h2>
+  <p>This starts a new cycle with all enabled prompts. Past draws stay in history.</p>
+  <div class='dialog-actions'><button type='button' data-close='reset-dialog'>Cancel</button><button id='reset-confirm' type='button'>Confirm reset</button></div>
+</dialog>
+<dialog id='challenge-dialog' aria-labelledby='challenge-heading'>
+  <h2 id='challenge-heading'>Your challenge</h2>
+  <form id='challenge-form' class='challenge-form'>
+    <label>Name (optional)<input id='challenge-name' maxlength='120' autocomplete='off'></label>
+    <label>Challenge title (optional)<input id='challenge-title' maxlength='120' autocomplete='off'></label>
+    <label class='check'><input id='challenge-show' type='checkbox'> Show day and published count on the board</label>
+    <p>Challenge days run from 1 January to 31 December 2027 in Perth. Published days are dates you mark, not draws; multiple videos on one date count once.</p>
+    <p>Published dates: <span id='challenge-dates'>None yet.</span></p>
+    <label>Correct a published date<input id='challenge-date' form='challenge-date-form' type='date' min='2027-01-01' max='2027-12-31'></label>
+    <div class='dialog-actions'><button id='challenge-mark' type='button'>Mark date published</button><button id='challenge-unmark' type='button'>Remove date</button></div>
+    <p id='challenge-result' role='status'></p>
+    <p>Saved only in this browser on this device. Clearing browser data, changing browser or device, or storage failure can lose it. No account or sync.</p>
+    <p id='challenge-dialog-warning' role='alert'></p>
+    <div class='dialog-actions'><button type='submit'>Save settings</button><button id='challenge-close' type='button'>Close</button></div>
+  </form>
+</dialog>
+<form id='challenge-date-form'></form>
+<script src='deck.js'></script>
+<script src='challenge.js'></script>
+<script src='decks.js'></script>
+<script src='manage-decks.js'></script>
+<script>
+  (function () {
+    'use strict';
+    function byId(id) { return document.getElementById(id); }
+    var stage = byId('stage');
+    var board = byId('board');
+    var reveal = byId('reveal');
+    var draw = byId('draw');
+    var replay = byId('replay');
+    var sound = byId('sound');
+    var back = byId('back');
+    var capture = byId('capture');
+    var tools = byId('tools');
+    var fullscreen = byId('fullscreen');
+    var category = byId('category');
+    var prompt = byId('prompt');
+    var announcement = byId('announcement');
+    var warning = byId('warning');
+    var historyDialog = byId('history-dialog');
+    var resetDialog = byId('reset-dialog');
+    var historyList = byId('history-list');
+    var cells = [];
+    var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    var coarse = window.matchMedia('(pointer: coarse)');
+    var stepTimer;
+    var finishTimer;
+    var selected = null;
+    var storage = null;
+    var warnings = [];
+    var canFullscreen = document.fullscreenEnabled === true && typeof document.documentElement.requestFullscreen === 'function';
+    fullscreen.hidden = !canFullscreen;
+
+    function updateFullscreenLabel() {
+      fullscreen.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+    }
+
+    function showWarning(message) {
+      if (warnings.indexOf(message) === -1) warnings.push(message);
+      warning.textContent = warnings.join(' ');
+      warning.hidden = false;
+    }
+    try { storage = window.localStorage; } catch (error) { storage = null; }
+    var soundKey = window.DailyRiffDeck.key + '.sound.v1';
+    var soundEnabled = false;
+    var audioContext = null;
+    var audioNodes = [];
+    try { soundEnabled = !!storage && storage.getItem(soundKey) === 'on'; } catch (error) {}
+    function updateSound() {
+      sound.setAttribute('aria-pressed', String(soundEnabled));
+      sound.textContent = 'Sound: ' + (soundEnabled ? 'on' : 'off');
+    }
+    updateSound();
+    sound.addEventListener('click', function () {
+      soundEnabled = !soundEnabled;
+      updateSound();
+      try { if (storage) storage.setItem(soundKey, soundEnabled ? 'on' : 'off'); } catch (error) {}
+    });
+    function prepareSound() {
+      if (!soundEnabled) return;
+      try {
+        var AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        if (!audioContext || audioContext.state === 'closed') audioContext = new AudioContext();
+        if (audioContext.state === 'suspended') {
+          var resumed = audioContext.resume();
+          if (resumed && typeof resumed.catch === 'function') resumed.catch(function () {});
+        }
+      } catch (error) { audioContext = null; }
+    }
+    function tone(frequency, delay, duration, volume, type) {
+      var oscillator;
+      try {
+        if (!soundEnabled || !audioContext || audioContext.state !== 'running') return;
+        var start = audioContext.currentTime + delay;
+        oscillator = audioContext.createOscillator();
+        var gain = audioContext.createGain();
+        oscillator.type = type;
+        oscillator.frequency.setValueAtTime(frequency, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(volume, start + 0.005);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+        audioNodes.push(oscillator);
+        oscillator.onended = function () {
+          var index = audioNodes.indexOf(oscillator);
+          if (index !== -1) audioNodes.splice(index, 1);
+          oscillator.disconnect();
+          gain.disconnect();
+        };
+        oscillator.start(start);
+        oscillator.stop(start + duration);
+      } catch (error) {
+        if (oscillator) {
+          var index = audioNodes.indexOf(oscillator);
+          if (index !== -1) audioNodes.splice(index, 1);
+          try { oscillator.stop(); } catch (ignored) {}
+        }
+      }
+    }
+    function chime() {
+      tone(392, 0, 0.22, 0.025, 'sine');
+      tone(523.25, 0.09, 0.26, 0.025, 'sine');
+    }
+    function stopSound() {
+      audioNodes.splice(0).forEach(function (node) {
+        try { node.stop(); } catch (error) {}
+      });
+    }
+    var deck = window.DailyRiffDecks.create({ storage: storage, warn: showWarning, recovered: function () {
+      warnings = []; warning.textContent = ''; warning.hidden = true;
+    } });
+
+    function renderBoard(state) {
+      var grid = board.querySelector('.grid');
+      var items = state.prompts.filter(function (item) { return item.enabled; });
+      if (state.pending) {
+        var savedBoard = deck.boardAt(state.pending.index);
+        if (savedBoard) items = savedBoard;
+        else {
+          var historical = deck.recordAt(state.pending.index);
+          var index = items.findIndex(function (item) { return item.id === historical.id; });
+          if (index >= 0) items[index] = historical;
+          else {
+            if (items.length >= 25) items.pop();
+            items.push(historical);
+          }
+        }
+      }
+      grid.textContent = '';
+      cells = items.map(function (item) {
+        var cell = document.createElement('span');
+        cell.className = 'cell';
+        cell.dataset.id = item.id;
+        cell.textContent = item.hint;
+        grid.appendChild(cell);
+        return cell;
+      });
+      board.querySelector('.deck-label').textContent = state.name;
+    }
+
+    function highlight(cell) {
+      if (selected) selected.classList.remove('selected');
+      selected = cell;
+      if (selected) selected.classList.add('selected');
+    }
+    function paint() {
+      var state = deck.snapshot();
+      var view = deck.view();
+      renderBoard(state);
+      cells.forEach(function (cell) { cell.classList.toggle('used', view.used.indexOf(cell.dataset.id) !== -1); });
+      byId('remaining').textContent = view.remaining + (state.pending ? ' prompts available before this draw' : ' prompts remaining this cycle');
+      draw.disabled = !!state.pending || view.remaining === 0;
+      replay.disabled = !!state.pending || state.history.length === 0;
+      byId('history-open').disabled = replay.disabled;
+    }
+    function stop() {
+      clearTimeout(stepTimer);
+      clearTimeout(finishTimer);
+      stopSound();
+    }
+    function present(animate, pointer) {
+      var pending = deck.snapshot().pending;
+      var record = deck.recordAt(pending.index);
+      stop();
+      if (animate) prepareSound();
+      highlight(null);
+      category.textContent = '';
+      prompt.textContent = '';
+      stage.classList.add('playing');
+      board.hidden = false;
+      reveal.hidden = true;
+      tools.hidden = true;
+      capture.hidden = false;
+      capture.classList.toggle('pointer-reveal', pointer);
+      back.textContent = pending.mode === 'draw' ? 'Cancel draw' : 'Cancel replay';
+      paint();
+      var winner = cells.filter(function (cell) { return cell.dataset.id === record.id; })[0];
+      announcement.textContent = deck.view().remaining + ' prompts available before this draw';
+      capture.focus({ preventScroll: true });
+
+      function finish() {
+        stop();
+        highlight(winner);
+        category.textContent = record.category.toUpperCase();
+        prompt.textContent = record.prompt;
+        board.hidden = true;
+        reveal.hidden = false;
+        capture.hidden = true;
+        reveal.scrollTop = 0;
+        reveal.focus({ preventScroll: true });
+        back.textContent = 'Return to board';
+        announcement.textContent = winner.textContent + ': ' + record.prompt;
+      }
+      if (!animate || reducedMotion.matches) {
+        finish();
+        if (animate) chime();
+        return;
+      }
+      // Follow the same path on replay. Slow down before landing on the chosen tile.
+      var path = [0, 1, 7, 3, 9, 13, 19, 23, 22, 16, 10, 11, 12].map(function (index) { return cells[index]; }).filter(function (cell) { return cell && cell !== winner; });
+      var step = 0;
+      function advance() {
+        if (step === path.length) { highlight(winner); chime(); return; }
+        highlight(path[step]);
+        tone(680, 0, 0.035, 0.015, 'triangle');
+        step += 1;
+        stepTimer = setTimeout(advance, 65 + 75 * Math.pow(step / path.length, 3));
+      }
+      finishTimer = setTimeout(finish, 1500);
+      advance();
+    }
+    function showBoard() {
+      stop();
+      highlight(null);
+      stage.classList.remove('playing');
+      board.hidden = false;
+      reveal.hidden = true;
+      capture.hidden = true;
+      tools.hidden = true;
+      category.textContent = '';
+      prompt.textContent = '';
+      announcement.textContent = '';
+      paint();
+      (draw.disabled ? replay : draw).focus({ preventScroll: true });
+    }
+    function dismiss() {
+      if (deck.dismiss()) showBoard();
+    }
+    function fillHistory() {
+      historyList.textContent = '';
+      deck.snapshot().history.map(function (entry, index) { return index; }).reverse().forEach(function (index) {
+        var record = deck.recordAt(index);
+        var button = document.createElement('button');
+        var meta = document.createElement('small');
+        button.type = 'button';
+        button.className = 'history-item';
+        button.textContent = record.prompt;
+        meta.textContent = record.category + ' · cycle ' + (record.cycle + 1) + ' · draw ' + (index + 1);
+        button.appendChild(meta);
+        button.addEventListener('click', function (event) {
+          historyDialog.close();
+          if (deck.replay(index)) present(true, event.detail > 0);
+        });
+        historyList.appendChild(button);
+      });
+    }
+
+    draw.addEventListener('click', function (event) { if (deck.draw()) present(true, event.detail > 0); });
+    replay.addEventListener('click', function (event) { if (deck.replay()) present(true, event.detail > 0); });
+    back.addEventListener('click', dismiss);
+    function toggleTools(event) {
+      tools.hidden = !tools.hidden;
+      if (!tools.hidden && event.detail === 0) back.focus({ preventScroll: true });
+    }
+    capture.addEventListener('click', toggleTools);
+    reveal.addEventListener('click', toggleTools);
+    reveal.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggleTools(event);
+      }
+    });
+    byId('history-open').addEventListener('click', function () { fillHistory(); historyDialog.showModal(); });
+    byId('reset-open').addEventListener('click', function () { resetDialog.showModal(); });
+    byId('reset-live').addEventListener('click', function () { resetDialog.showModal(); });
+    byId('reset-confirm').addEventListener('click', function () {
+      resetDialog.close();
+      if (deck.reset()) showBoard();
+    });
+    fullscreen.addEventListener('click', function () {
+      try {
+        var transition = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+        if (transition && typeof transition.catch === 'function') transition.catch(function () {});
+      } catch (error) {}
+    });
+    document.addEventListener('fullscreenchange', updateFullscreenLabel);
+    resetDialog.addEventListener('close', function () {
+      if (deck.snapshot().pending) (reveal.hidden ? capture : reveal).focus({ preventScroll: true });
+    });
+    document.querySelectorAll('[data-close]').forEach(function (button) {
+      button.addEventListener('click', function () { byId(button.dataset.close).close(); });
+    });
+    document.addEventListener('keydown', function (event) {
+      capture.classList.remove('pointer-reveal');
+      if (event.key === 'Escape' && !historyDialog.open && !resetDialog.open && deck.snapshot().pending) {
+        event.preventDefault();
+        dismiss();
+      }
+    });
+
+    window.DailyRiffManageDecks.init(deck, function () {
+      paint();
+      if (deck.snapshot().pending) present(false, coarse.matches);
+    });
+    paint();
+    if (deck.snapshot().pending) present(false, coarse.matches);
+  }());
+</script>
+<script src='offline.js'></script>
+<script src='challenge-ui.js'></script>
+</body>
+</html>
