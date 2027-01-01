@@ -39,18 +39,20 @@ challenge = create(storage);
 assert.equal(challenge.snapshot().name, 'A name');
 assert.equal(challenge.snapshot().title, 'A title');
 assert.equal(challenge.snapshot().showCounter, true);
+storage.setItem(deckModule.key + '.challenge.v1', JSON.stringify(challenge.snapshot()));
 assert.equal(challenge.mark('2027-01-01', false), true);
 assert.equal(challenge.mark('2027-01-01', false), true);
 assert.deepEqual(create(storage).snapshot().published, ['2027-12-31']);
 
 const deck = deckModule.create({ storage, random: () => 0 });
-const before = storage.getItem(deckModule.key + '.challenge.v1');
-deck.draw();
-deck.dismiss();
-deck.replay();
-deck.dismiss();
-deck.reset();
-assert.equal(storage.getItem(deckModule.key + '.challenge.v1'), before);
+const before = create(storage).snapshot();
+assert.deepEqual(before, {
+  version: 1, name: 'A name', title: 'A title', showCounter: true, published: ['2027-12-31']
+});
+['draw', 'dismiss', 'replay', 'dismiss', 'reset'].forEach(operation => {
+  deck[operation]();
+  assert.deepEqual(create(storage).snapshot(), before);
+});
 const deckBefore = storage.getItem(deckModule.key);
 challenge.mark('2027-06-01', true);
 challenge.personalise('', '', false);
