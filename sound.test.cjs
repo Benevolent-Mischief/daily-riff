@@ -332,15 +332,27 @@ test('deferred resume plays only the latest cue without delaying the reveal', as
 });
 
 test('dismissal cancels active and resume-pending sparkle cues', async () => {
-  const active = app({ storage: storage({ [deckModule.key + '.sound.v1']: 'on' }) });
-  active.click('draw');
-  active.advance(1500);
-  assert.deepEqual(active.frequencies().slice(-3), [880, 1174.66, 1568]);
-  active.click('back');
-  assert.ok(active.notes.every(note => note.cancelled));
-  const count = active.notes.length;
-  active.advance(1000);
-  assert.equal(active.notes.length, count);
+  for (const action of ['back', 'reset-confirm', 'sound']) {
+    const active = app({ storage: storage({ [deckModule.key + '.sound.v1']: 'on' }) });
+    active.click('draw');
+    active.advance(1500);
+    assert.deepEqual(active.frequencies().slice(-3), [880, 1174.66, 1568]);
+    active.click(action);
+    assert.ok(active.notes.every(note => note.cancelled), action);
+    const count = active.notes.length;
+    active.advance(1000);
+    assert.equal(active.notes.length, count, action);
+  }
+
+  const replacement = app({ storage: storage({ [deckModule.key + '.sound.v1']: 'on' }) });
+  replacement.click('draw');
+  replacement.advance(1500);
+  const originalCount = replacement.notes.length;
+  replacement.click('back');
+  replacement.click('draw');
+  replacement.advance(1500);
+  assert.ok(replacement.notes.slice(0, originalCount).every(note => note.cancelled));
+  assert.deepEqual(replacement.frequencies().slice(-5), [392, 523.25, 880, 1174.66, 1568]);
 
   const pending = deferred();
   pending.click('draw');
