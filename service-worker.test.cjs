@@ -19,7 +19,8 @@ function createRuntime(scope, cacheData, fetchRequest) {
             return Promise.resolve();
           },
           match(request) {
-            return Promise.resolve(entries.get(typeof request === 'string' ? request : request.url));
+            const response = entries.get(typeof request === 'string' ? request : request.url);
+            return Promise.resolve(response && response.clone());
           },
           put(request, response) {
             entries.set(typeof request === 'string' ? request : request.url, response);
@@ -104,7 +105,8 @@ async function main() {
   });
   assert.equal(await offlineRoot.text(), 'online');
 
-  const previewRuntime = createRuntime('https://example.test/daily-riff-preview/', cacheData, function () {
+  const previewRoot = 'https://example.test/daily-riff-preview/';
+  const previewRuntime = createRuntime(previewRoot, cacheData, function () {
     return Promise.reject(new Error('offline'));
   });
   let previewResponse;
@@ -113,6 +115,37 @@ async function main() {
     respondWith(promise) { previewResponse = promise; }
   });
   await assert.rejects(previewResponse, /offline/);
+
+  cacheData.delete('daily-riff-shell:%2Fdaily-riff-preview%2F:v1');
+  await waitFor('install', previewRuntime.listeners, {});
+  for (const [worker, root, expected] of [
+    [offlineRuntime, productionRoot, 'online'],
+    [previewRuntime, previewRoot, 'asset']
+  ]) {
+    for (const suffix of ['', 'index.html', '?launch', 'index.html?launch']) {
+      let response;
+      worker.listeners.fetch({
+        request: { url: root + suffix, method: 'GET', mode: 'navigate' },
+        respondWith(promise) { response = promise; }
+      });
+      assert.ok(response, root + suffix + ' is intercepted');
+      assert.equal(await (await response).text(), expected);
+    }
+  }
+
+  for (const [worker, otherRoot] of [
+    [offlineRuntime, previewRoot],
+    [previewRuntime, productionRoot]
+  ]) {
+    for (const suffix of ['', 'index.html']) {
+      let intercepted = false;
+      worker.listeners.fetch({
+        request: { url: otherRoot + suffix, method: 'GET', mode: 'navigate' },
+        respondWith() { intercepted = true; }
+      });
+      assert.equal(intercepted, false, 'does not cross scopes: ' + otherRoot + suffix);
+    }
+  }
 
   const cacheUnavailable = createRuntime('https://example.test/no-cache/', new Map(), function () {
     return Promise.resolve(new Response('online without cache'));

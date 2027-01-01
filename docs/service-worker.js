@@ -17,7 +17,8 @@ function isInScope(url) {
 }
 
 function isAppRoot(url) {
-  return url.origin === appRoot.origin && url.pathname === appRoot.pathname;
+  return url.origin === appRoot.origin &&
+    (url.pathname === appRoot.pathname || url.pathname === appRoot.pathname + 'index.html');
 }
 
 function isAppShellResource(url) {
@@ -84,6 +85,7 @@ self.addEventListener('activate', function (event) {
 self.addEventListener('fetch', function (event) {
   var request = event.request;
   var url = new URL(request.url);
-  if (request.method !== 'GET' || !isInScope(url) || !isAppShellResource(url)) return;
+  if (request.method !== 'GET' || !isInScope(url) ||
+      !(isAppShellResource(url) || (request.mode === 'navigate' && isAppRoot(url)))) return;
   event.respondWith(networkFirst(request, url));
 });
