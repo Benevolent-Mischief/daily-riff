@@ -1,0 +1,184 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { test } = require('node:test');
+const deckModule = require('./docs/deck.js');
+const decksModule = require('./docs/decks.js');
+
+const html = fs.readFileSync(require.resolve('./docs/index.html'), 'utf8');
+const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
+
+function storage(initial = {}) {
+  const values = new Map(Object.entries(initial));
+  return {
+    values,
+    getItem(key) { return values.has(key) ? values.get(key) : null; },
+    setItem(key, value) { values.set(key, String(value)); }
+  };
+}
+
+function app(options = {}) {
+  const elements = {};
+  const listeners = {};
+  const timers = new Map();
+  const notes = [];
+  let time = 0;
+  let nextTimer = 0;
+  let contexts = 0;
+  function element(id) {
+    if (!elements[id]) {
+      const classes = new Set();
+      elements[id] = {
+        id, dataset: {}, hidden: false, disabled: false, textContent: '', children: [],
+        classList: {
+          add(name) { classes.add(name); },
+          remove(name) { classes.delete(name); },
+          toggle(name, force) { if (force === undefined ? !classes.has(name) : force) classes.add(name); else classes.delete(name); }
+        },
+        setAttribute(name, value) { this[name] = value; },
+        addEventListener(type, handler) { this[type] = handler; },
+        appendChild(child) { this.children.push(child); },
+        querySelector(selector) { return element(id + selector); },
+        focus() {},
+        showModal() { this.open = true; },
+        close() { this.open = false; if (this.closeHandler) this.closeHandler(); }
+      };
+    }
+    return elements[id];
+  }
+  class AudioContext {
+    constructor() {
+      contexts++;
+      if (options.audioThrows) throw Error('unavailable');
+      this.state = options.suspended ? 'suspended' : 'running';
+      this.destination = {};
+    }
+    get currentTime() { return time / 1000; }
+    resume() { return Promise.reject(Error('blocked')); }
+    createGain() {
+      return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} };
+    }
+    createOscillator() {
+      const note = { cancelled: false };
+      notes.push(note);
+      return {
+        frequency: { setValueAtTime(value) { note.frequency = value; } },
+        connect() {}, disconnect() {},
+        start(at) { note.start = at; },
+        stop(at) { if (at === undefined) note.cancelled = true; else note.end = at; }
+      };
+    }
+  }
+  const store = options.storage || storage();
+  const document = {
+    documentElement: {}, fullscreenEnabled: false,
+    getElementById: element,
+    createElement() { return element('created-' + Object.keys(elements).length); },
+    querySelectorAll() { return []; },
+    addEventListener(type, handler) { listeners[type] = handler; }
+  };
+  const window = {
+    DailyRiffDeck: deckModule, DailyRiffDecks: decksModule,
+    DailyRiffManageDecks: { init() {} }, localStorage: store,
+    matchMedia(query) { return { matches: !!options.reduced && query.includes('reduced-motion') }; }
+  };
+  if (!options.noAudio) window.AudioContext = AudioContext;
+  vm.runInNewContext(script, {
+    document, window,
+    setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, at: time + delay }); return id; },
+    clearTimeout(id) { timers.delete(id); }
+  });
+  function advance(ms) {
+    const until = time + ms;
+    while (true) {
+      const next = [...timers.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > until) break;
+      timers.delete(next[0]);
+      time = next[1].at;
+      next[1].callback();
+    }
+    time = until;
+  }
+  return {
+    element, listeners, notes, store, advance,
+    contexts: () => contexts,
+    click(id) { element(id).click({ detail: 1 }); }
+  };
+}
+
+test('sound is opt-in, persisted separately and follows draw and replay highlights', () => {
+  const a = app();
+  assert.equal(a.element('sound')['aria-pressed'], 'false');
+  a.click('draw');
+  a.advance(1500);
+  assert.equal(a.contexts(), 0);
+  assert.equal(a.notes.length, 0);
+  a.click('back');
+  a.click('sound');
+  assert.equal(a.element('sound')['aria-pressed'], 'true');
+  assert.equal(a.store.getItem(deckModule.key + '.sound.v1'), 'on');
+  a.click('draw');
+  assert.equal(a.notes.length, 1);
+  assert.equal(a.notes[0].frequency, 680);
+  a.advance(1500);
+  assert.deepEqual(a.notes.slice(-2).map(note => note.frequency), [392, 523.25]);
+  assert.ok(a.notes.length > 3);
+  const count = a.notes.length;
+  a.click('back');
+  a.click('replay');
+  a.advance(1500);
+  assert.deepEqual(a.notes.slice(count).map(note => note.frequency), a.notes.slice(0, count).map(note => note.frequency));
+  const reloaded = app({ storage: a.store });
+  assert.equal(reloaded.element('sound')['aria-pressed'], 'true');
+  assert.equal(reloaded.contexts(), 0);
+  assert.equal(reloaded.notes.length, 0);
+  reloaded.click('back');
+  reloaded.click('sound');
+  assert.equal(a.store.getItem(deckModule.key + '.sound.v1'), 'off');
+  assert.equal(JSON.stringify(decksModule.create({ storage: a.store }).configuration()).includes('sound'), false);
+});
+
+test('cancel and reset silence pending cues', () => {
+  for (const action of ['cancel', 'reset']) {
+    const a = app({ storage: storage({ [deckModule.key + '.sound.v1']: 'on' }) });
+    a.click('draw');
+    a.advance(100);
+    if (action === 'cancel') a.listeners.keydown({ key: 'Escape', preventDefault() {} });
+    else a.click('reset-confirm');
+    const count = a.notes.length;
+    assert.ok(a.notes.every(note => note.cancelled));
+    a.advance(3000);
+    assert.equal(a.notes.length, count);
+  }
+  const a = app({ storage: storage({ [deckModule.key + '.sound.v1']: 'on' }) });
+  a.click('draw');
+  a.advance(1400);
+  assert.deepEqual(a.notes.slice(-2).map(note => note.frequency), [392, 523.25]);
+  a.listeners.keydown({ key: 'Escape', preventDefault() {} });
+  assert.ok(a.notes.slice(-2).every(note => note.cancelled));
+});
+
+test('reduced motion, restoration and unavailable audio or storage fail quietly', () => {
+  const store = storage({ [deckModule.key + '.sound.v1']: 'on' });
+  const reduced = app({ storage: store, reduced: true });
+  reduced.click('draw');
+  assert.deepEqual(reduced.notes.map(note => note.frequency), [392, 523.25]);
+  assert.equal(reduced.element('reveal').hidden, false);
+  const restored = app({ storage: store });
+  assert.equal(restored.contexts(), 0);
+  assert.equal(restored.notes.length, 0);
+  for (const options of [{ noAudio: true }, { audioThrows: true }, { suspended: true }]) {
+    const a = app({ ...options, storage: storage({ [deckModule.key + '.sound.v1']: 'on' }) });
+    a.click('draw');
+    a.advance(1500);
+    assert.equal(a.element('reveal').hidden, false);
+    assert.equal(a.notes.length, 0);
+  }
+  const a = app({ storage: { getItem() { throw Error('read'); }, setItem() { throw Error('write'); } } });
+  a.click('sound');
+  a.click('draw');
+  a.advance(1500);
+  assert.equal(a.element('reveal').hidden, false);
+});

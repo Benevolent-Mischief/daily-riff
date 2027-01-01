@@ -118,6 +118,7 @@
       <button id='reset-open' type='button'>Reset deck</button>
       <button id='challenge-open' type='button'>Challenge settings</button>
       <button id='manage-open' type='button'>Manage decks</button>
+      <button id='sound' type='button' aria-pressed='false'>Sound: off</button>
     </div>
     <img class='badge' src='made-by.svg' alt='Made by Benevolent Mischief'>
   </section>
@@ -178,6 +179,7 @@
     var reveal = byId('reveal');
     var draw = byId('draw');
     var replay = byId('replay');
+    var sound = byId('sound');
     var back = byId('back');
     var capture = byId('capture');
     var tools = byId('tools');
@@ -210,6 +212,73 @@
       warning.hidden = false;
     }
     try { storage = window.localStorage; } catch (error) { storage = null; }
+    var soundKey = window.DailyRiffDeck.key + '.sound.v1';
+    var soundEnabled = false;
+    var audioContext = null;
+    var audioNodes = [];
+    try { soundEnabled = !!storage && storage.getItem(soundKey) === 'on'; } catch (error) {}
+    function updateSound() {
+      sound.setAttribute('aria-pressed', String(soundEnabled));
+      sound.textContent = 'Sound: ' + (soundEnabled ? 'on' : 'off');
+    }
+    updateSound();
+    sound.addEventListener('click', function () {
+      soundEnabled = !soundEnabled;
+      updateSound();
+      try { if (storage) storage.setItem(soundKey, soundEnabled ? 'on' : 'off'); } catch (error) {}
+    });
+    function prepareSound() {
+      if (!soundEnabled) return;
+      try {
+        var AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        if (!audioContext || audioContext.state === 'closed') audioContext = new AudioContext();
+        if (audioContext.state === 'suspended') {
+          var resumed = audioContext.resume();
+          if (resumed && typeof resumed.catch === 'function') resumed.catch(function () {});
+        }
+      } catch (error) { audioContext = null; }
+    }
+    function tone(frequency, delay, duration, volume, type) {
+      if (!soundEnabled || !audioContext || audioContext.state !== 'running') return;
+      var oscillator;
+      try {
+        var start = audioContext.currentTime + delay;
+        oscillator = audioContext.createOscillator();
+        var gain = audioContext.createGain();
+        oscillator.type = type;
+        oscillator.frequency.setValueAtTime(frequency, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(volume, start + 0.005);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+        audioNodes.push(oscillator);
+        oscillator.onended = function () {
+          var index = audioNodes.indexOf(oscillator);
+          if (index !== -1) audioNodes.splice(index, 1);
+          oscillator.disconnect();
+          gain.disconnect();
+        };
+        oscillator.start(start);
+        oscillator.stop(start + duration);
+      } catch (error) {
+        if (oscillator) {
+          var index = audioNodes.indexOf(oscillator);
+          if (index !== -1) audioNodes.splice(index, 1);
+          try { oscillator.stop(); } catch (ignored) {}
+        }
+      }
+    }
+    function chime() {
+      tone(392, 0, 0.22, 0.025, 'sine');
+      tone(523.25, 0.09, 0.26, 0.025, 'sine');
+    }
+    function stopSound() {
+      audioNodes.splice(0).forEach(function (node) {
+        try { node.stop(); } catch (error) {}
+      });
+    }
     var deck = window.DailyRiffDecks.create({ storage: storage, warn: showWarning, recovered: function () {
       warnings = []; warning.textContent = ''; warning.hidden = true;
     } });
@@ -260,11 +329,13 @@
     function stop() {
       clearTimeout(stepTimer);
       clearTimeout(finishTimer);
+      stopSound();
     }
     function present(animate, pointer) {
       var pending = deck.snapshot().pending;
       var record = deck.recordAt(pending.index);
       stop();
+      if (animate) prepareSound();
       highlight(null);
       category.textContent = '';
       prompt.textContent = '';
@@ -293,13 +364,18 @@
         back.textContent = 'Return to board';
         announcement.textContent = winner.textContent + ': ' + record.prompt;
       }
-      if (!animate || reducedMotion.matches) { finish(); return; }
+      if (!animate || reducedMotion.matches) {
+        finish();
+        if (animate) chime();
+        return;
+      }
       // Follow the same path on replay. Slow down before landing on the chosen tile.
       var path = [0, 1, 7, 3, 9, 13, 19, 23, 22, 16, 10, 11, 12].map(function (index) { return cells[index]; }).filter(function (cell) { return cell && cell !== winner; });
       var step = 0;
       function advance() {
-        if (step === path.length) { highlight(winner); return; }
+        if (step === path.length) { highlight(winner); chime(); return; }
         highlight(path[step]);
+        tone(680, 0, 0.035, 0.015, 'triangle');
         step += 1;
         stepTimer = setTimeout(advance, 65 + 75 * Math.pow(step / path.length, 3));
       }
