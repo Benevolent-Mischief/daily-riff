@@ -147,6 +147,49 @@ async function main() {
     }
   }
 
+  for (const root of [productionRoot, previewRoot]) {
+    const otherRoot = root === productionRoot ? previewRoot : productionRoot;
+    const aliases = ['', 'index.html', '?launch', 'index.html?launch'];
+    const data = new Map();
+    let online = true;
+    let revision = '';
+    const worker = createRuntime(root, data, function () {
+      return online ? Promise.resolve(new Response(revision)) : Promise.reject(new Error('offline'));
+    });
+    await waitFor('install', worker.listeners, {});
+    const cache = await worker.caches.open('daily-riff-shell:' + encodeURIComponent(new URL(root).pathname) + ':v1');
+    await cache.put(root + 'index.html', new Response('stale alias'));
+    const otherWorker = createRuntime(otherRoot, data, function () {
+      return Promise.reject(new Error('offline'));
+    });
+    await waitFor('install', otherWorker.listeners, {});
+    const otherCache = await otherWorker.caches.open('daily-riff-shell:' + encodeURIComponent(new URL(otherRoot).pathname) + ':v1');
+    await otherCache.put(otherRoot, new Response('other scope'));
+
+    for (const updateAlias of aliases) {
+      online = true;
+      revision = 'updated via ' + updateAlias;
+      let updated;
+      worker.listeners.fetch({
+        request: { url: root + updateAlias, method: 'GET', mode: 'navigate' },
+        respondWith(promise) { updated = promise; }
+      });
+      assert.equal(await (await updated).text(), revision);
+      assert.equal(await (await cache.match(root)).text(), revision);
+
+      online = false;
+      for (const launchAlias of aliases) {
+        let launched;
+        worker.listeners.fetch({
+          request: { url: root + launchAlias, method: 'GET', mode: 'navigate' },
+          respondWith(promise) { launched = promise; }
+        });
+        assert.equal(await (await launched).text(), revision, root + updateAlias + ' -> ' + launchAlias);
+      }
+      assert.equal(await (await otherCache.match(otherRoot)).text(), 'other scope');
+    }
+  }
+
   const cacheUnavailable = createRuntime('https://example.test/no-cache/', new Map(), function () {
     return Promise.resolve(new Response('online without cache'));
   });

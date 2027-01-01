@@ -31,15 +31,17 @@ async function networkFirst(request, url) {
   var cache = null;
   var networkResponse = null;
   var networkError = null;
+  var rootNavigation = request.mode === 'navigate' && isAppRoot(url);
+  var cacheKey = rootNavigation ? appRoot.href : request;
   try {
     cache = await caches.open(cacheName);
   } catch (error) {}
   try {
     networkResponse = await fetch(request);
     if (networkResponse.ok) {
-      if (cache && !url.search) {
+      if (cache && (rootNavigation || !url.search)) {
         try {
-          await cache.put(request, networkResponse.clone());
+          await cache.put(cacheKey, networkResponse.clone());
         } catch (error) {}
       }
       return networkResponse;
@@ -51,11 +53,7 @@ async function networkFirst(request, url) {
   var cachedResponse = null;
   if (cache) {
     try {
-      cachedResponse = await cache.match(request);
-      if (cachedResponse) return cachedResponse;
-      if (request.mode === 'navigate' && isAppRoot(url)) {
-        cachedResponse = await cache.match(appRoot.href);
-      }
+      cachedResponse = await cache.match(cacheKey);
     } catch (error) {}
     if (cachedResponse) return cachedResponse;
   }
