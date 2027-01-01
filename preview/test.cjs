@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -9,7 +10,19 @@ const vm = require('node:vm');
 const { after, test } = require('node:test');
 const { build } = require('./build.cjs');
 
-const ASSETS = ['index.html', 'deck.js', 'made-by.svg', 'manifest.webmanifest'];
+const LEGACY_SHA = '8118fcab3f9ae5e8c284c0fd89d0bfa64bb5f79a';
+const INTEGRATED_SHA = 'd0fadbdecf79f9da7ad1274449ef079f58cdd866';
+const LEGACY_FILES = ['index.html', 'deck.js', 'made-by.svg', 'manifest.webmanifest'];
+const INTEGRATED_FILES = [
+  ...LEGACY_FILES,
+  'decks.js',
+  'manage-decks.js',
+  'challenge.js',
+  'challenge-ui.js',
+  'offline.js',
+  'service-worker.js'
+];
+const CANDIDATE_FILES = [...new Set([...LEGACY_FILES, ...INTEGRATED_FILES])];
 const PRODUCTION_KEY = 'the-daily-riff.snapshot.v1';
 const PREVIEW_KEY = 'the-daily-riff.preview.snapshot.v1';
 const temporary = [];
@@ -24,215 +37,355 @@ function tempDir() {
   return directory;
 }
 
-function makeRoots(directory) {
-  const docs = path.join(__dirname, '..', 'docs');
-  const roots = [path.join(directory, 'main'), path.join(directory, 'develop')];
-  for (const [index, root] of roots.entries()) {
-    const marker = index === 0 ? 'trusted-main-fixture' : 'trusted-develop-fixture';
-    fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
-    for (const name of ASSETS) {
-      let contents = fs.readFileSync(path.join(docs, name), 'utf8');
-      if (name === 'manifest.webmanifest') {
-        const manifest = JSON.parse(contents);
-        manifest.fixture_marker = marker;
-        contents = JSON.stringify(manifest, null, 2) + '\n';
-      } else if (name === 'deck.js') {
-        contents += `\n// ${marker}\n`;
-      } else if (name === 'index.html') {
-        assert.match(contents, /<\/body\s*>/i);
-        contents = contents.replace(/<\/body\s*>/i, `<template id="fixture-asset-links"><a href="./deck.js">deck</a><a href="./made-by.svg">image</a><a href="./manifest.webmanifest">manifest</a></template>\n<!-- ${marker} -->\n</body>`);
-      } else {
-        contents += `\n<!-- ${marker} -->\n`;
-      }
-      fs.writeFileSync(path.join(root, 'docs', name), contents);
-    }
-  }
-  return roots;
+function gitFile(revision, name) {
+  return execFileSync('git', ['show', `${revision}:docs/${name}`], {
+    cwd: path.join(__dirname, '..'),
+    maxBuffer: 1024 * 1024
+  });
 }
 
-function listFiles(directory) {
+function sourceRoot(directory, revision, profile) {
+  const root = path.join(directory, `${profile}-${revision.slice(0, 7)}`);
+  const docs = path.join(root, 'docs');
+  fs.mkdirSync(docs, { recursive: true });
+  for (const name of CANDIDATE_FILES) {
+    const result = spawnSync('git', ['cat-file', '-e', `${revision}:docs/${name}`], {
+      cwd: path.join(__dirname, '..')
+    });
+    if (result.status === 0) fs.writeFileSync(path.join(docs, name), gitFile(revision, name));
+  }
+  fs.writeFileSync(path.join(docs, 'checks.html'), 'non-app document must not be published');
+  return root;
+}
+
+function listFiles(directory, prefix = '') {
   const found = [];
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
-    if (entry.isDirectory()) found.push(...listFiles(file).map((child) => `${entry.name}/${child}`));
-    else found.push(entry.name);
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) found.push(...listFiles(file, relative));
+    else found.push(relative);
   }
   return found.sort();
 }
 
-test('assembles only the four app assets and simulates both Pages paths', async (t) => {
+function buildPair(mainRevision, previewRevision) {
   const directory = tempDir();
-  const [main, develop] = makeRoots(directory);
+  const main = sourceRoot(directory, mainRevision, 'main');
+  const develop = sourceRoot(directory, previewRevision, 'preview');
   const output = path.join(directory, 'site');
   fs.mkdirSync(output);
   build(main, develop, output);
+  return { directory, main, develop, output };
+}
 
-  assert.deepEqual(listFiles(output), [...ASSETS, ...ASSETS.map((name) => `preview/${name}`)].sort());
-  for (const name of ASSETS) {
-    assert.deepEqual(fs.readFileSync(path.join(output, name)), fs.readFileSync(path.join(main, 'docs', name)));
-    if (name !== 'deck.js' && name !== 'manifest.webmanifest') {
-      assert.deepEqual(fs.readFileSync(path.join(output, 'preview', name)), fs.readFileSync(path.join(develop, 'docs', name)));
+function expectedFiles(mainRevision, previewRevision) {
+  const mainFiles = mainRevision === LEGACY_SHA ? LEGACY_FILES : INTEGRATED_FILES;
+  const previewFiles = previewRevision === LEGACY_SHA ? LEGACY_FILES : INTEGRATED_FILES;
+  return [
+    ...mainFiles,
+    ...previewFiles.map((name) => `preview/${name}`)
+  ].sort();
+}
+
+function checkPackagedFiles(result, mainRevision, previewRevision) {
+  assert.deepEqual(listFiles(result.output), expectedFiles(mainRevision, previewRevision));
+  for (const [revision, destination, preview] of [
+    [mainRevision, result.output, false],
+    [previewRevision, path.join(result.output, 'preview'), true]
+  ]) {
+    const names = revision === LEGACY_SHA ? LEGACY_FILES : INTEGRATED_FILES;
+    for (const name of names) {
+      const original = gitFile(revision, name);
+      const actual = fs.readFileSync(path.join(destination, name));
+      if (preview && name === 'deck.js') {
+        assert.deepEqual(actual, Buffer.from(original.toString('utf8')
+          .replace("var key = 'the-daily-riff.snapshot.v1';", "var key = 'the-daily-riff.preview.snapshot.v1';")));
+      } else if (preview && name === 'manifest.webmanifest') {
+        const manifest = JSON.parse(actual.toString('utf8'));
+        const sourceManifest = JSON.parse(original.toString('utf8'));
+        sourceManifest.id = '/daily-riff/preview/';
+        sourceManifest.start_url = './';
+        sourceManifest.scope = './';
+        assert.deepEqual(manifest, sourceManifest);
+      } else {
+        assert.deepEqual(actual, original, `${preview ? 'preview/' : ''}${name} stays revision-specific`);
+      }
     }
   }
-  for (const name of ASSETS) {
-    assert.ok(fs.readFileSync(path.join(output, name), 'utf8').includes('trusted-main-fixture'));
-    assert.ok(fs.readFileSync(path.join(output, 'preview', name), 'utf8').includes('trusted-develop-fixture'));
-  }
-  const productionDeck = fs.readFileSync(path.join(output, 'deck.js'), 'utf8');
-  const previewDeck = fs.readFileSync(path.join(output, 'preview', 'deck.js'), 'utf8');
-  assert.equal((productionDeck.match(new RegExp(PRODUCTION_KEY, 'g')) || []).length, 1);
-  assert.equal(previewDeck.includes(`var key = '${PREVIEW_KEY}';`), true);
-  assert.equal(previewDeck.includes(`var key = '${PRODUCTION_KEY}';`), false);
-  assert.equal(previewDeck, fs.readFileSync(path.join(develop, 'docs', 'deck.js'), 'utf8')
-    .replace(`var key = '${PRODUCTION_KEY}';`, `var key = '${PREVIEW_KEY}';`));
-  const productionManifest = JSON.parse(fs.readFileSync(path.join(output, 'manifest.webmanifest'), 'utf8'));
-  const previewManifest = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'manifest.webmanifest'), 'utf8'));
-  assert.deepEqual(productionManifest, JSON.parse(fs.readFileSync(path.join(main, 'docs', 'manifest.webmanifest'), 'utf8')));
-  assert.equal(previewManifest.id, '/daily-riff/preview/');
-  assert.equal(previewManifest.start_url, './');
-  assert.equal(previewManifest.scope, './');
-  const identity = (manifest, manifestUrl, documentUrl) => {
-    let start;
-    try {
-      start = new URL(manifest.start_url || documentUrl, manifestUrl);
-      if (start.origin !== new URL(documentUrl).origin) start = new URL(documentUrl);
-    } catch {
-      start = new URL(documentUrl);
+  assert.equal(fs.existsSync(path.join(result.output, 'checks.html')), false);
+  assert.equal(fs.existsSync(path.join(result.output, 'preview', 'checks.html')), false);
+}
+
+function storage(initial = {}) {
+  const values = new Map(Object.entries(initial));
+  const reads = [];
+  const writes = [];
+  return {
+    values,
+    reads,
+    writes,
+    getItem(key) {
+      reads.push(key);
+      return values.has(key) ? values.get(key) : null;
+    },
+    setItem(key, value) {
+      writes.push(key);
+      values.set(key, String(value));
     }
-    let id = start;
-    if (typeof manifest.id === 'string') {
-      try {
-        const candidate = new URL(manifest.id, `${start.origin}/`);
-        if (candidate.origin === start.origin) id = candidate;
-      } catch {}
-    }
-    id.hash = '';
-    return id.href;
   };
-  const productionIdentity = identity(productionManifest, 'https://example.test/daily-riff/manifest.webmanifest', 'https://example.test/daily-riff/');
-  const previewIdentity = identity(previewManifest, 'https://example.test/daily-riff/preview/manifest.webmanifest', 'https://example.test/daily-riff/preview/');
-  assert.equal(previewIdentity, 'https://example.test/daily-riff/preview/');
-  assert.notEqual(previewIdentity, productionIdentity);
+}
 
+function loadScope(directory, store, warnings = []) {
+  const context = {};
+  const read = (name) => fs.readFileSync(path.join(directory, name), 'utf8');
+  vm.runInNewContext(read('deck.js'), context, { timeout: 1000 });
+  if (fs.existsSync(path.join(directory, 'decks.js'))) {
+    vm.runInNewContext(read('decks.js'), context, { timeout: 1000 });
+    vm.runInNewContext(read('challenge.js'), context, { timeout: 1000 });
+    const deck = context.DailyRiffDecks.create({
+      storage: store,
+      random: () => 0,
+      warn: (warning) => warnings.push(warning)
+    });
+    const challenge = context.DailyRiffChallenge.create({
+      storage: store,
+      deckKey: context.DailyRiffDeck.key,
+      warn: (warning) => warnings.push(warning)
+    });
+    return {
+      key: context.DailyRiffDeck.key,
+      deckKey: context.DailyRiffDecks.key,
+      deck,
+      challenge
+    };
+  }
+  return {
+    key: context.DailyRiffDeck.key,
+    deckKey: context.DailyRiffDeck.key,
+    deck: context.DailyRiffDeck.create({
+      storage: store,
+      random: () => 0,
+      warn: (warning) => warnings.push(warning)
+    }),
+    challenge: null
+  };
+}
+
+async function serve(output, callback) {
   const server = http.createServer((request, response) => {
     const pathname = new URL(request.url, 'http://localhost').pathname;
     if (pathname === '/daily-riff' || pathname === '/daily-riff/preview') {
       response.writeHead(301, { location: `${pathname}/` }).end();
       return;
     }
-    const relative = pathname.startsWith('/daily-riff/') ? pathname.slice('/daily-riff/'.length) : null;
-    if (relative === null) {
+    if (!pathname.startsWith('/daily-riff/')) {
       response.writeHead(404).end();
       return;
     }
-    const target = path.join(output, relative);
+    const relative = pathname.slice('/daily-riff/'.length);
+    const target = path.resolve(output, relative || '.');
+    if (target !== output && !target.startsWith(`${output}${path.sep}`)) {
+      response.writeHead(404).end();
+      return;
+    }
     const file = pathname.endsWith('/') ? path.join(target, 'index.html') : target;
-    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    let stat;
+    try {
+      stat = fs.lstatSync(file);
+    } catch (error) {
+      response.writeHead(404).end();
+      return;
+    }
+    if (!stat.isFile() || stat.isSymbolicLink()) {
       response.writeHead(404).end();
       return;
     }
     response.writeHead(200).end(fs.readFileSync(file));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const production = await fetch(`${base}/daily-riff/`);
-  assert.equal(production.status, 200);
-  const productionDeckResponse = await fetch(new URL('./deck.js', production.url));
-  assert.equal((await productionDeckResponse.text()).includes(`var key = '${PRODUCTION_KEY}';`), true);
-  const noSlash = await fetch(`${base}/daily-riff/preview`, { redirect: 'manual' });
-  assert.equal(noSlash.status, 301);
-  assert.equal(noSlash.headers.get('location'), '/daily-riff/preview/');
-  const preview = await fetch(`${base}/daily-riff/preview`);
-  assert.equal(preview.status, 200);
-  assert.equal(new URL(preview.url).pathname, '/daily-riff/preview/');
-  const previewDeckResponse = await fetch(new URL('./deck.js', preview.url));
-  assert.equal((await previewDeckResponse.text()).includes(`var key = '${PREVIEW_KEY}';`), true);
+  try {
+    await callback(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+}
 
-  for (const [page, prefix] of [[production, ''], [preview, 'preview/']]) {
-    const html = await page.text();
-    const links = [...html.matchAll(/(?:href|src)\s*=\s*["']([^"']+)["']/gi)].map((match) => match[1]);
-    const seen = new Set();
-    for (const link of links) {
-      const url = new URL(link, page.url);
-      const name = url.pathname.split('/').pop();
-      if (!ASSETS.includes(name) || name === 'index.html') continue;
-      assert.equal(url.origin, new URL(page.url).origin);
-      assert.equal(url.pathname, `/daily-riff/${prefix}${name}`);
-      const response = await fetch(url);
-      assert.equal(response.status, 200);
-      assert.deepEqual(Buffer.from(await response.arrayBuffer()), fs.readFileSync(path.join(output, prefix, name)));
-      seen.add(name);
+test('assembles the actual legacy main and integrated develop revisions', () => {
+  const result = buildPair(LEGACY_SHA, INTEGRATED_SHA);
+  checkPackagedFiles(result, LEGACY_SHA, INTEGRATED_SHA);
+  assert.equal(fs.readFileSync(path.join(result.output, 'deck.js'), 'utf8').includes(PRODUCTION_KEY), true);
+  assert.equal(fs.readFileSync(path.join(result.output, 'preview', 'deck.js'), 'utf8').includes(PREVIEW_KEY), true);
+  const previewManifest = JSON.parse(fs.readFileSync(path.join(result.output, 'preview', 'manifest.webmanifest'), 'utf8'));
+  assert.equal(previewManifest.id, '/daily-riff/preview/');
+  assert.equal(previewManifest.start_url, './');
+  assert.equal(previewManifest.scope, './');
+});
+
+test('selects allowlists independently for the reverse mismatch and two integrated trees', () => {
+  checkPackagedFiles(buildPair(INTEGRATED_SHA, LEGACY_SHA), INTEGRATED_SHA, LEGACY_SHA);
+  checkPackagedFiles(buildPair(INTEGRATED_SHA, INTEGRATED_SHA), INTEGRATED_SHA, INTEGRATED_SHA);
+});
+
+test('serves every packaged path from its own app root and redirects the preview path', async () => {
+  const result = buildPair(LEGACY_SHA, INTEGRATED_SHA);
+  checkPackagedFiles(result, LEGACY_SHA, INTEGRATED_SHA);
+  await serve(result.output, async (base) => {
+    const production = await fetch(`${base}/daily-riff/`);
+    assert.equal(production.status, 200);
+    const noSlash = await fetch(`${base}/daily-riff/preview`, { redirect: 'manual' });
+    assert.equal(noSlash.status, 301);
+    assert.equal(noSlash.headers.get('location'), '/daily-riff/preview/');
+    const preview = await fetch(`${base}/daily-riff/preview`);
+    assert.equal(preview.status, 200);
+    assert.equal(new URL(preview.url).pathname, '/daily-riff/preview/');
+    for (const [page, prefix, names] of [
+      [production, '', LEGACY_FILES],
+      [preview, 'preview/', INTEGRATED_FILES]
+    ]) {
+      const html = await page.text();
+      const references = [...html.matchAll(/<(?:script|img|link)\b[^>]*>/gi)]
+        .flatMap((tag) => [...tag[0].matchAll(/\b(?:src|href)\s*=\s*(['"])(.*?)\1/gi)].map((match) => match[2]))
+        .filter((value) => !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(value));
+      for (const reference of references) {
+        const url = new URL(reference, page.url);
+        const response = await fetch(url);
+        assert.equal(response.status, 200, reference);
+        assert.equal(url.pathname.startsWith(`/daily-riff/${prefix}`), true);
+        assert.ok(names.includes(url.pathname.split('/').pop()));
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()),
+          fs.readFileSync(path.join(result.output, prefix, url.pathname.split('/').pop())));
+      }
     }
-    assert.deepEqual([...seen].sort(), ['deck.js', 'made-by.svg', 'manifest.webmanifest'].sort());
+  });
+});
+
+test('assembled app revisions isolate legacy and managed decks, backups, and tracker state', () => {
+  for (const [mainRevision, previewRevision] of [
+    [LEGACY_SHA, INTEGRATED_SHA],
+    [INTEGRATED_SHA, LEGACY_SHA],
+    [INTEGRATED_SHA, INTEGRATED_SHA]
+  ]) {
+    const result = buildPair(mainRevision, previewRevision);
+    const mainDir = result.output;
+    const previewDir = path.join(result.output, 'preview');
+    const store = storage({
+      [PRODUCTION_KEY]: JSON.stringify({ version: 1, cycle: 0, history: [], pending: null })
+    });
+    const mainWarnings = [];
+    const previewWarnings = [];
+    const main = loadScope(mainDir, store, mainWarnings);
+    const preview = loadScope(previewDir, store, previewWarnings);
+    const mainBase = main.key;
+    const previewBase = preview.key;
+    assert.equal(mainBase, PRODUCTION_KEY);
+    assert.equal(previewBase, PREVIEW_KEY);
+    assert.notEqual(main.deckKey, preview.deckKey);
+
+    const mainDraw = main.deck.draw();
+    assert.ok(mainDraw);
+    assert.equal(main.deck.dismiss(), true);
+    assert.ok(main.deck.replay());
+    assert.equal(main.deck.dismiss(), true);
+    let mainData = store.values.get(main.deckKey);
+    assert.ok(mainData);
+    if (main.challenge) {
+      assert.equal(main.challenge.personalise('Production only', 'Test', true), true);
+      assert.equal(main.challenge.mark('2027-01-02', true), true);
+    }
+    const mainTrackerSettings = main.challenge && store.values.get(`${mainBase}.challenge.v1.settings`);
+    const mainTrackerDate = main.challenge && store.values.get(`${mainBase}.challenge.v1.date.2027-01-02`);
+
+    const readsBeforePreview = store.reads.length;
+    const writesBeforePreview = store.writes.length;
+    const previewDraw = preview.deck.draw();
+    assert.ok(previewDraw);
+    assert.equal(preview.deck.dismiss(), true);
+    assert.ok(preview.deck.replay());
+    assert.equal(preview.deck.dismiss(), true);
+    assert.equal(store.values.get(main.deckKey), mainData);
+    const previewData = store.values.get(preview.deckKey);
+    assert.ok(previewData);
+    preview.deck.reset();
+    assert.notEqual(store.values.get(preview.deckKey), previewData);
+    assert.equal(store.values.get(main.deckKey), mainData);
+    const previewAfterReset = store.values.get(preview.deckKey);
+
+    if (preview.challenge) {
+      assert.equal(preview.challenge.personalise('Preview only', 'Test', true), true);
+      assert.equal(preview.challenge.mark('2027-01-01', true), true);
+      assert.ok(store.values.has(`${previewBase}.challenge.v1.settings`));
+      assert.equal(store.values.get(`${previewBase}.challenge.v1.date.2027-01-01`), '1');
+      const backup = preview.deck.exportJSON();
+      assert.equal(backup.includes('Preview only'), false);
+      assert.deepEqual(JSON.parse(backup), JSON.parse(store.values.get(preview.deckKey)));
+      assert.equal(preview.deck.importJSON(backup), true);
+      assert.equal(store.values.get(main.deckKey), mainData);
+      if (main.challenge) {
+        assert.equal(store.values.get(`${mainBase}.challenge.v1.settings`), mainTrackerSettings);
+        assert.equal(store.values.get(`${mainBase}.challenge.v1.date.2027-01-02`), mainTrackerDate);
+      }
+    }
+
+    const mainPrefix = mainBase;
+    const previewPrefix = previewBase;
+    assert.ok(store.reads.slice(readsBeforePreview).every((key) => key.startsWith(previewPrefix)));
+    assert.ok(store.writes.slice(writesBeforePreview).every((key) => key.startsWith(previewPrefix)));
+    assert.ok(store.reads.every((key) => key.startsWith(mainPrefix) || key.startsWith(previewPrefix)));
+    assert.ok(store.writes.every((key) => key.startsWith(mainPrefix) || key.startsWith(previewPrefix)));
+    main.deck.reset();
+    assert.notEqual(store.values.get(main.deckKey), mainData);
+    assert.equal(store.values.get(preview.deckKey), previewAfterReset);
+    if (main.challenge) assert.notEqual(main.deckKey, `${mainBase}.challenge.v1`);
+    if (preview.challenge) assert.notEqual(preview.deckKey, `${previewBase}.challenge.v1`);
   }
 });
 
-test('assembled trusted fixtures isolate storage, recovery, and reset in both directions', () => {
+test('rejects missing and unexpected dependencies, symlinks, and non-empty output', () => {
   const directory = tempDir();
-  const [main, develop] = makeRoots(directory);
-  const output = path.join(directory, 'site');
-  build(main, develop, output);
-  const trustedDeck = fs.readFileSync(path.join(output, 'deck.js'), 'utf8');
-  const previewSource = fs.readFileSync(path.join(output, 'preview', 'deck.js'), 'utf8');
-  assert.ok(trustedDeck.includes('trusted-main-fixture'));
-  assert.ok(previewSource.includes('trusted-develop-fixture'));
-  const load = (source, storage, warnings) => {
-    const sandbox = {};
-    vm.runInNewContext(source, sandbox, { timeout: 1000 });
-    return sandbox.DailyRiffDeck.create({ storage, random: () => 0, warn: (warning) => warnings.push(warning) });
-  };
-  const values = new Map([
-    [PRODUCTION_KEY, '{bad production data'],
-    [PREVIEW_KEY, JSON.stringify({ version: 1, cycle: 0, history: [], pending: null })]
-  ]);
-  const storage = {
-    getItem: (key) => values.has(key) ? values.get(key) : null,
-    setItem: (key, value) => values.set(key, value)
-  };
-  const warnings = [];
-  const previewBeforeProductionLoad = values.get(PREVIEW_KEY);
-  const production = load(trustedDeck, storage, warnings);
-  assert.equal(values.get(PREVIEW_KEY), previewBeforeProductionLoad);
-  const preview = load(previewSource, storage, warnings);
-  assert.equal(values.get(PRODUCTION_KEY), '{bad production data');
-  assert.equal(preview.snapshot().history.length, 0);
-  assert.ok(warnings.length > 0);
-  const productionRecovery = values.get(PRODUCTION_KEY);
-  preview.draw();
-  assert.equal(values.get(PRODUCTION_KEY), productionRecovery);
-  const previewBeforeProductionReset = values.get(PREVIEW_KEY);
-  production.reset();
-  assert.equal(values.get(PREVIEW_KEY), previewBeforeProductionReset);
-
-  values.set(PREVIEW_KEY, '{bad preview data');
-  values.set(PRODUCTION_KEY, JSON.stringify({ version: 1, cycle: 0, history: [], pending: null }));
-  const productionAgain = load(trustedDeck, storage, []);
-  const productionBeforePreviewLoad = values.get(PRODUCTION_KEY);
-  const previewWarnings = [];
-  const previewAgain = load(previewSource, storage, previewWarnings);
-  assert.ok(previewWarnings.length > 0);
-  assert.equal(values.get(PRODUCTION_KEY), productionBeforePreviewLoad);
-  assert.equal(values.get(PREVIEW_KEY), '{bad preview data');
-  const productionBeforePreviewReset = values.get(PRODUCTION_KEY);
-  previewAgain.reset();
-  assert.equal(values.get(PRODUCTION_KEY), productionBeforePreviewReset);
-  const previewRecovery = values.get(PREVIEW_KEY);
-  productionAgain.draw();
-  assert.equal(values.get(PREVIEW_KEY), previewRecovery);
-});
-
-test('rejects symlinked app assets and non-empty output', () => {
-  const directory = tempDir();
-  const [main, develop] = makeRoots(directory);
+  const integrated = sourceRoot(directory, INTEGRATED_SHA, 'integrated');
+  const legacy = sourceRoot(directory, LEGACY_SHA, 'legacy');
   const output = path.join(directory, 'site');
   fs.mkdirSync(output);
+
+  fs.unlinkSync(path.join(integrated, 'docs', 'challenge-ui.js'));
+  assert.throws(() => build(legacy, integrated, output), /Missing required file/);
+  fs.writeFileSync(path.join(integrated, 'docs', 'challenge-ui.js'), gitFile(INTEGRATED_SHA, 'challenge-ui.js'));
+  fs.appendFileSync(path.join(integrated, 'docs', 'index.html'), "<script src='unexpected.js'></script>");
+  assert.throws(() => build(legacy, integrated, output), /Unsupported or incomplete index.html dependencies/);
+  fs.writeFileSync(path.join(integrated, 'docs', 'index.html'), gitFile(INTEGRATED_SHA, 'index.html'));
+  fs.appendFileSync(path.join(integrated, 'docs', 'index.html'), "<script src='https://cdn.invalid/unexpected.js'></script>");
+  assert.throws(() => build(legacy, integrated, output), /External app dependencies are not allowed/);
+  fs.writeFileSync(path.join(integrated, 'docs', 'index.html'), gitFile(INTEGRATED_SHA, 'index.html'));
+  fs.appendFileSync(path.join(integrated, 'docs', 'index.html'), "<script src='../deck.js'></script>");
+  assert.throws(() => build(legacy, integrated, output), /must stay relative to the app root/);
+  fs.writeFileSync(path.join(integrated, 'docs', 'index.html'), gitFile(INTEGRATED_SHA, 'index.html'));
+  fs.appendFileSync(path.join(integrated, 'docs', 'service-worker.js'), "\nnew URL('unexpected.js', appRoot).href;\n");
+  assert.throws(() => build(legacy, integrated, output), /Unexpected url dependencies/);
+  fs.writeFileSync(path.join(integrated, 'docs', 'service-worker.js'), gitFile(INTEGRATED_SHA, 'service-worker.js'));
+  const link = path.join(integrated, 'docs', 'unused-link');
+  fs.symlinkSync(path.join(integrated, 'docs', 'checks.html'), link);
+  assert.throws(() => build(legacy, integrated, output), /Symlinks are not allowed/);
+  fs.unlinkSync(link);
   fs.writeFileSync(path.join(output, 'unexpected'), 'no');
-  assert.throws(() => build(main, develop, output), /Output directory must be empty/);
-  fs.unlinkSync(path.join(output, 'unexpected'));
-  const asset = path.join(develop, 'docs', 'made-by.svg');
-  const replacement = `${asset}.link`;
-  fs.renameSync(asset, replacement);
-  fs.symlinkSync(replacement, asset);
-  assert.throws(() => build(main, develop, output), /regular file/);
+  assert.throws(() => build(legacy, integrated, output), /Output directory must be empty/);
+});
+
+test('rejects malformed or mixed legacy storage without reading across app scopes', () => {
+  const result = buildPair(LEGACY_SHA, INTEGRATED_SHA);
+  const malformedPreview = '{bad preview data';
+  const store = storage({
+    [PRODUCTION_KEY]: JSON.stringify({ version: 1, cycle: 0, history: [], pending: null }),
+    [PREVIEW_KEY]: malformedPreview
+  });
+  const warnings = [];
+  const preview = loadScope(path.join(result.output, 'preview'), store, warnings);
+  assert.ok(warnings.length > 0);
+  assert.equal(store.values.get(PRODUCTION_KEY), JSON.stringify({ version: 1, cycle: 0, history: [], pending: null }));
+  assert.equal(store.values.get(PREVIEW_KEY), malformedPreview);
+  assert.ok(store.reads.every((key) => key.startsWith(PREVIEW_KEY)));
+  const before = store.values.get(PRODUCTION_KEY);
+  preview.deck.reset();
+  assert.equal(store.values.get(PRODUCTION_KEY), before);
+  assert.equal(store.values.get(PREVIEW_KEY), malformedPreview);
 });
