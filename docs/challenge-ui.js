@@ -47,6 +47,7 @@
     paint();
     dialog.close();
   });
+  byId('challenge-date-form').addEventListener('submit', function (event) { event.preventDefault(); });
   byId('challenge-close').addEventListener('click', function () { dialog.close(); });
   byId('challenge-today').addEventListener('click', function () {
     challenge.mark(api.today(), true);
@@ -63,8 +64,15 @@
   }
   byId('challenge-mark').addEventListener('click', function () { correct(true); });
   byId('challenge-unmark').addEventListener('click', function () { correct(false); });
-  window.addEventListener('focus', paint);
-  document.addEventListener('visibilitychange', paint);
+  function refresh() {
+    challenge.refresh();
+    paint();
+  }
+  window.addEventListener('storage', function (event) {
+    if (event.storageArea === storage && (event.key === null || event.key.indexOf(window.DailyRiffDeck.key + '.challenge.v1') === 0)) refresh();
+  });
+  window.addEventListener('focus', refresh);
+  document.addEventListener('visibilitychange', refresh);
   setInterval(paint, 60000);
   paint();
 }());

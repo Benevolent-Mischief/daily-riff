@@ -31,36 +31,87 @@
     var key = options.deckKey + '.challenge.v1';
     var warn = options.warn || function () {};
     var state = { version: 1, name: '', title: '', showCounter: false, published: [] };
+    var pendingSettings = null;
+    var pendingDates = Object.create(null);
+    var lastWarning = '';
     function copy() { return JSON.parse(JSON.stringify(state)); }
-    function save() {
-      if (!storage) return;
-      try { storage.setItem(key, JSON.stringify(state)); }
-      catch (error) { warn('Challenge changes are in memory only. Reloading may lose them.'); }
+    function warning(message) {
+      if (message !== lastWarning) warn(message);
+      lastWarning = message;
     }
-    if (!storage) {
-      warn('Challenge storage is unavailable. Reloading may lose changes.');
-    } else {
+    function refresh() {
+      if (!storage) return;
       try {
         var raw = storage.getItem(key);
+        var invalid = false;
+        var next = { version: 1, name: '', title: '', showCounter: false, published: [] };
         if (raw !== null) {
           var parsed;
           try { parsed = JSON.parse(raw); } catch (error) { parsed = null; }
-          if (valid(parsed)) state = parsed;
-          else warn('Saved challenge data is invalid and was left untouched. Saving a change will replace it.');
+          if (valid(parsed)) next = parsed;
+          else {
+            invalid = true;
+            warning('Saved challenge data is invalid and was left untouched.');
+          }
         }
+        var settings = storage.getItem(key + '.settings');
+        if (settings !== null) {
+          try { settings = JSON.parse(settings); } catch (error) { settings = null; }
+          if (settings && valid({ version: 1, name: settings.name, title: settings.title, showCounter: settings.showCounter, published: [] })) {
+            next.name = settings.name;
+            next.title = settings.title;
+            next.showCounter = settings.showCounter;
+          }
+        }
+        for (var time = start; time <= end; time += dayMs) {
+          var date = new Date(time).toISOString().slice(0, 10);
+          var value = storage.getItem(key + '.date.' + date);
+          var index = next.published.indexOf(date);
+          if (value === '1' && index === -1) next.published.push(date);
+          if (value === '0' && index !== -1) next.published.splice(index, 1);
+        }
+        if (pendingSettings) {
+          next.name = pendingSettings.name;
+          next.title = pendingSettings.title;
+          next.showCounter = pendingSettings.showCounter;
+        }
+        Object.keys(pendingDates).forEach(function (date) {
+          var index = next.published.indexOf(date);
+          if (pendingDates[date] && index === -1) next.published.push(date);
+          if (!pendingDates[date] && index !== -1) next.published.splice(index, 1);
+        });
+        next.published.sort();
+        state = next;
       } catch (error) {
-        storage = null;
-        warn('Saved challenge data could not be read and was left untouched. Changes are in memory only.');
+        warning('Saved challenge data could not be read and was left untouched. Changes are in memory only.');
+        return;
+      }
+      try {
+        if (pendingSettings) {
+          storage.setItem(key + '.settings', JSON.stringify(pendingSettings));
+          pendingSettings = null;
+        }
+        Object.keys(pendingDates).forEach(function (date) {
+          storage.setItem(key + '.date.' + date, pendingDates[date] ? '1' : '0');
+          delete pendingDates[date];
+        });
+        if (!invalid) warning('');
+      } catch (error) {
+        warning('Challenge changes are in memory only. Reloading may lose them.');
       }
     }
+    if (!storage) warning('Challenge storage is unavailable. Reloading may lose changes.');
+    else refresh();
     return {
       snapshot: copy,
+      refresh: refresh,
       personalise: function (name, title, showCounter) {
         if (typeof name !== 'string' || name.length > 120 || typeof title !== 'string' || title.length > 120 || typeof showCounter !== 'boolean') return false;
         state.name = name;
         state.title = title;
         state.showCounter = showCounter;
-        save();
+        pendingSettings = { name: name, title: title, showCounter: showCounter };
+        refresh();
         return true;
       },
       mark: function (date, published) {
@@ -68,9 +119,9 @@
         var index = state.published.indexOf(date);
         if (published && index === -1) state.published.push(date);
         else if (!published && index !== -1) state.published.splice(index, 1);
-        else return true;
         state.published.sort();
-        save();
+        pendingDates[date] = published;
+        refresh();
         return true;
       }
     };

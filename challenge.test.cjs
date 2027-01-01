@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const deckModule = require('./docs/deck.js');
 const challengeModule = require('./docs/challenge.js');
 
@@ -70,5 +71,80 @@ const invalidWarnings = [];
 create(invalidStorage, invalidWarnings);
 assert.equal(invalidStorage.getItem(deckModule.key + '.challenge.v1'), '{invalid');
 assert.match(invalidWarnings[0], /left untouched/);
+
+const shared = memoryStorage();
+const first = create(shared);
+const second = create(shared);
+first.mark('2027-01-02', true);
+second.personalise('Second tab', '', true);
+assert.deepEqual(create(shared).snapshot().published, ['2027-01-02']);
+second.mark('2027-01-03', true);
+first.mark('2027-01-02', false);
+second.personalise('Updated', '', true);
+assert.deepEqual(create(shared).snapshot().published, ['2027-01-03']);
+first.refresh();
+assert.equal(first.snapshot().name, 'Updated');
+assert.deepEqual(first.snapshot().published, ['2027-01-03']);
+
+const legacy = memoryStorage();
+legacy.setItem(deckModule.key + '.challenge.v1', JSON.stringify({
+  version: 1, name: 'Legacy', title: '', showCounter: false, published: ['2027-02-01']
+}));
+const legacyFirst = create(legacy);
+const legacySecond = create(legacy);
+legacyFirst.mark('2027-02-01', false);
+legacySecond.personalise('New', '', false);
+assert.deepEqual(create(legacy).snapshot().published, []);
+
+const backing = memoryStorage();
+let failRead = false;
+let failWrite = false;
+const unreliable = {
+  getItem(key) { if (failRead) throw Error('read'); return backing.getItem(key); },
+  setItem(key, value) { if (failWrite) throw Error('write'); backing.setItem(key, value); }
+};
+const offline = create(unreliable);
+const online = create(backing);
+online.mark('2027-03-01', true);
+failWrite = true;
+offline.mark('2027-03-01', false);
+offline.mark('2027-03-02', true);
+offline.personalise('Unsaved', '', true);
+online.mark('2027-03-03', true);
+offline.refresh();
+assert.deepEqual(offline.snapshot().published, ['2027-03-02', '2027-03-03']);
+assert.equal(offline.snapshot().name, 'Unsaved');
+failWrite = false;
+offline.refresh();
+assert.deepEqual(create(backing).snapshot().published, ['2027-03-02', '2027-03-03']);
+assert.equal(create(backing).snapshot().name, 'Unsaved');
+failRead = true;
+offline.mark('2027-03-04', true);
+online.mark('2027-03-05', true);
+failRead = false;
+offline.refresh();
+assert.deepEqual(create(backing).snapshot().published, ['2027-03-02', '2027-03-03', '2027-03-04', '2027-03-05']);
+
+const interleaved = memoryStorage();
+const originalSet = interleaved.setItem;
+const interleavedFirst = create(interleaved);
+const interleavedSecond = create(interleaved);
+let interrupt = true;
+interleaved.setItem = function (key, value) {
+  if (interrupt && key.endsWith('.date.2027-04-01')) {
+    interrupt = false;
+    interleavedSecond.mark('2027-04-02', true);
+  }
+  originalSet(key, value);
+};
+interleavedFirst.mark('2027-04-01', true);
+assert.deepEqual(create(interleaved).snapshot().published, ['2027-04-01', '2027-04-02']);
+
+const html = fs.readFileSync(require('node:path').join(__dirname, 'docs/index.html'), 'utf8');
+assert.match(html, /<input id='challenge-date' form='challenge-date-form'[^>]*type='date'/);
+assert.match(html, /<form id='challenge-date-form'><\/form>/);
+assert.match(html, /<input id='challenge-name' maxlength='120'/);
+assert.match(html, /<input id='challenge-title' maxlength='120'/);
+assert.doesNotMatch(html, /<button[^>]*formnovalidate[^>]*>Save settings/);
 
 console.log('PASS: Perth dates, boundaries, publication corrections, persistence, deck independence and storage failures.');
