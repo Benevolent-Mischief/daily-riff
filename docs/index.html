@@ -51,9 +51,10 @@
     #tools { position: fixed; z-index: 5; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); max-width: 460px; margin: auto; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 10px; border-radius: 16px; background: #0a0a12f2; }
     .playing { position: fixed; inset: 0; z-index: 1; overflow: hidden; }
     .playing #board { width: min(100%, 480px, 72dvh); }
-    .playing .controls, .playing .badge, .playing .deck-label, .playing #warning, .playing .challenge-board { display: none; }
+    .playing .controls, .playing .badge, .playing .deck-label, .playing #warning, .playing .offline-status, .playing .challenge-board { display: none; }
     .playing .grid { margin-top: 9cqw; }
     .count { margin: 2cqw 4% 0; font-size: clamp(13px, 3.8cqw, 18px); }
+    .offline-status { margin: 1cqw 4% 0; color: #c5bfd4; font-size: clamp(11px, 3cqw, 13px); }
     #warning { position: relative; z-index: 5; width: min(96%, 480px); margin: 0 0 6px; padding: 6px 10px; border: 1px solid var(--pink); border-radius: 10px; background: var(--ink); font-size: 12px; line-height: 1.3; }
     dialog { width: min(92vw, 460px); max-height: 82dvh; overflow: auto; border: 1px solid #918ba6; border-radius: 16px; padding: 20px; color: white; background: #12111d; }
     dialog::backdrop { background: #05040bd9; }
@@ -103,6 +104,7 @@
       <span class='cell' data-id='p21'>Basics</span><span class='cell' data-id='p22'>Learn</span><span class='cell' data-id='p23'>Ready</span><span class='cell' data-id='p24'>Gift</span><span class='cell' data-id='p25'>Buy</span>
     </div>
     <p class='count' id='remaining'></p>
+    <p class='offline-status' id='offline-status' role='status' aria-live='polite'>Preparing offline access…</p>
     <div class='challenge-board'>
       <p id='challenge-personal'></p>
       <div id='challenge-summary' hidden><p id='challenge-count'></p></div>
@@ -131,6 +133,7 @@
   <div id='tools' hidden>
     <button id='back' type='button'>Return to board</button>
     <button id='reset-live' type='button'>Reset deck</button>
+    <button id='fullscreen' type='button' hidden>Full screen</button>
   </div>
   <div class='sr-only' id='announcement' role='status' aria-atomic='true'></div>
 </main>
@@ -178,6 +181,7 @@
     var back = byId('back');
     var capture = byId('capture');
     var tools = byId('tools');
+    var fullscreen = byId('fullscreen');
     var category = byId('category');
     var prompt = byId('prompt');
     var announcement = byId('announcement');
@@ -193,6 +197,12 @@
     var selected = null;
     var storage = null;
     var warnings = [];
+    var canFullscreen = document.fullscreenEnabled === true && typeof document.documentElement.requestFullscreen === 'function';
+    fullscreen.hidden = !canFullscreen;
+
+    function updateFullscreenLabel() {
+      fullscreen.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+    }
 
     function showWarning(message) {
       if (warnings.indexOf(message) === -1) warnings.push(message);
@@ -354,6 +364,13 @@
       resetDialog.close();
       if (deck.reset()) showBoard();
     });
+    fullscreen.addEventListener('click', function () {
+      try {
+        var transition = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+        if (transition && typeof transition.catch === 'function') transition.catch(function () {});
+      } catch (error) {}
+    });
+    document.addEventListener('fullscreenchange', updateFullscreenLabel);
     resetDialog.addEventListener('close', function () {
       if (deck.snapshot().pending) (reveal.hidden ? capture : reveal).focus({ preventScroll: true });
     });
@@ -376,6 +393,7 @@
     if (deck.snapshot().pending) present(false, coarse.matches);
   }());
 </script>
+<script src='offline.js'></script>
 <script src='challenge-ui.js'></script>
 </body>
 </html>
