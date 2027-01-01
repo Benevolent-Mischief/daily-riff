@@ -286,6 +286,32 @@ test('rejects base elements and unsafe or unsupported dependency markup before w
   }
 });
 
+test('rejects inline SVG and namespaced dependency attributes before writing either input', () => {
+  const cases = [
+    ["<svg><script xlink:href='../deck.js'></script></svg>", /Inline SVG/],
+    ['<SVG><use xlink:href=unexpected.svg#icon></use></SVG>', /Inline SVG/],
+    ["<script xlink:href='../deck.js'></script>", /Unsupported namespaced attribute/],
+    ['<script XLINK:HREF=../deck.js></script>', /Unsupported namespaced attribute/],
+    ['<img other:src=unexpected.svg>', /Unsupported namespaced attribute/]
+  ];
+  for (const revision of [LEGACY_SHA, INTEGRATED_SHA]) {
+    for (const side of ['main', 'preview']) {
+      const directory = tempDir();
+      const main = sourceRoot(directory, revision, 'main');
+      const preview = sourceRoot(directory, revision, 'preview');
+      const index = path.join(side === 'main' ? main : preview, 'docs', 'index.html');
+      const original = fs.readFileSync(index, 'utf8');
+      const output = path.join(directory, 'site');
+      fs.mkdirSync(output);
+      for (const [markup, error] of cases) {
+        fs.writeFileSync(index, `${original}\n${markup}`);
+        assert.throws(() => build(main, preview, output), error, `${side}: ${markup}`);
+        assert.deepEqual(fs.readdirSync(output), [], `${side}: ${markup} must not publish files`);
+      }
+    }
+  }
+});
+
 test('serves every packaged path from its own app root and redirects the preview path', async () => {
   const result = buildPair(LEGACY_SHA, INTEGRATED_SHA);
   checkPackagedFiles(result, LEGACY_SHA, INTEGRATED_SHA);

@@ -80,9 +80,10 @@ function rejectSymlinks(directory) {
 function htmlDependencies(html) {
   const dependencies = [];
   const scripts = [];
-  const tags = /<(base|script|img|link|source|video|audio|iframe|object|embed)(?=[\t\n\f\r />])/gi;
+  const tags = /<(base|svg|script|img|link|source|video|audio|iframe|object|embed)(?=[\t\n\f\r />])/gi;
   for (const tag of html.matchAll(tags)) {
     if (tag[1].toLowerCase() === 'base') fail('Base elements are not allowed in index.html');
+    if (tag[1].toLowerCase() === 'svg') fail('Inline SVG is not supported in index.html');
     let position = tag.index + tag[0].length;
     const attributes = new Set();
     while (true) {
@@ -97,6 +98,7 @@ function htmlDependencies(html) {
       const attribute = name[0].toLowerCase();
       if (attributes.has(attribute)) fail(`Duplicate attribute in index.html: ${attribute}`);
       attributes.add(attribute);
+      if (attribute.includes(':')) fail(`Unsupported namespaced attribute in index.html: ${attribute}`);
       const equals = /^[\t\n\f\r ]*=/.exec(html.slice(position));
       let value;
       if (equals) {
