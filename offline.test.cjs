@@ -7,6 +7,20 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(require.resolve('./docs/offline.js'), 'utf8');
 
+test('offline status uses the unconditional playback hiding rule', function () {
+  const page = fs.readFileSync(require.resolve('./docs/index.html'), 'utf8');
+  const css = page.match(/<style>([\s\S]*?)<\/style>/)[1];
+  const rules = Array.from(css.split('@media')[0].matchAll(/([^{}]+)\{([^{}]*)\}/g));
+  const playback = rules.find(function (rule) {
+    return rule[1].split(',').map(function (selector) { return selector.trim(); }).includes('.playing .offline-status');
+  });
+  assert.ok(playback, 'offline status must be hidden during both draw and replay, regardless of motion preference');
+  assert.match(playback[2], /display:\s*none\s*;/);
+  const normal = rules.find(function (rule) { return rule[1].trim() === '.offline-status'; });
+  assert.ok(normal, 'normal board status styling is retained');
+  assert.doesNotMatch(normal[2], /display:\s*none\b|visibility:\s*hidden\b/);
+});
+
 function events(target) {
   const listeners = new Map();
   target.addEventListener = function (name, callback) {
