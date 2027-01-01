@@ -47,6 +47,7 @@
       }
       var seen = Object.create(null);
       var lastCycle = 0;
+      var cycleDraws = 0;
       for (var h = 0; h < deck.history.length; h += 1) {
         var entry = deck.history[h];
         var entryKeys = ['id', 'category', 'prompt', 'hint', 'cycle', 'remainingBefore'];
@@ -57,6 +58,9 @@
             seen[entry.cycle + ':' + entry.id]) return false;
         if (deck.id === 'starter' ? !starter.some(function (item) { return item.id === entry.id; }) :
             (!/^c[1-9]\d*$/.test(entry.id) || Number(entry.id.slice(1)) >= data.nextPrompt)) return false;
+        if (entry.cycle !== lastCycle) cycleDraws = 0;
+        if (deck.id === 'starter' ? entry.remainingBefore !== starter.length - cycleDraws :
+            entry.remainingBefore > data.nextPrompt - 1 - cycleDraws) return false;
         if (entry.board !== undefined) {
           if (!Array.isArray(entry.board) || !entry.board.length || entry.board.length > 25) return false;
           var boardIds = Object.create(null);
@@ -73,6 +77,7 @@
               entry.board.filter(function (tile) { return !tile.used; }).length !== entry.remainingBefore) return false;
         }
         seen[entry.cycle + ':' + entry.id] = true;
+        cycleDraws += 1;
         lastCycle = entry.cycle;
       }
       if (deck.pending !== null) {
@@ -106,7 +111,8 @@
         if (raw === null) return;
         var legacy = JSON.parse(raw);
         if (!base.validate(legacy)) throw new Error('invalid legacy data');
-        var target = state.decks[0];
+        var migrated = blank();
+        var target = migrated.decks[0];
         target.cycle = legacy.cycle;
         target.pending = legacy.pending;
         target.history = legacy.history.map(function (entry, index) {
@@ -114,6 +120,8 @@
           return { id: item.id, category: item.category, prompt: item.prompt, hint: item.hint, cycle: entry.cycle,
             remainingBefore: 25 - legacy.history.slice(0, index).filter(function (previous) { return previous.cycle === entry.cycle; }).length };
         });
+        if (!valid(migrated)) throw new Error('invalid migrated data');
+        state = migrated;
       } catch (error) {
         writable = false;
         warn('Saved deck data could not be read or is invalid and was left untouched. Changes are in memory only.');
@@ -191,7 +199,12 @@
         var next = copy(state); active(next).pending = null; save(next); return true;
       },
       reset: function () {
+        if (!integer(active(state).cycle + 1)) {
+          warn('The cycle limit has been reached. Reset was not applied; export a backup to preserve your history.');
+          return false;
+        }
         var next = copy(state); active(next).cycle += 1; active(next).pending = null; save(next);
+        return true;
       },
       createDeck: function (name) {
         if (active(state).pending || !text(name, 40) || !Number.isSafeInteger(state.nextDeck + 1)) return false;

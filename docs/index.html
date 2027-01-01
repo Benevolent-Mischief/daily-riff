@@ -318,8 +318,7 @@
     byId('reset-live').addEventListener('click', function () { resetDialog.showModal(); });
     byId('reset-confirm').addEventListener('click', function () {
       resetDialog.close();
-      deck.reset();
-      showBoard();
+      if (deck.reset()) showBoard();
     });
     resetDialog.addEventListener('close', function () {
       if (deck.snapshot().pending) (reveal.hidden ? capture : reveal).focus({ preventScroll: true });

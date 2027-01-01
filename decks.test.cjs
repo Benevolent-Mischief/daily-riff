@@ -243,4 +243,163 @@ assert.equal(integrityDestination.previewImport(JSON.stringify(mixedHistory)), n
 assert.equal(integrityDestination.importJSON(JSON.stringify(mixedHistory)), false);
 assert.equal(integrityStore.getItem(managed.key), mixedSaved);
 
-console.log('PASS: migration, decks, prompt edits, replay, eligibility, backup and invalid data.');
+// Unsafe cycles are rejected before preview/replacement, without touching any data.
+const cycleStore = storage({ unrelated: 'preserved' });
+const cycleDeck = make(cycleStore);
+cycleDeck.draw();
+const cycleBefore = cycleDeck.exportJSON();
+const cycleSaved = { ...cycleStore.values };
+for (const value of [Number.MAX_SAFE_INTEGER + 1, 1e100, -1, 0.5, null, '1']) {
+  const malformed = JSON.parse(cycleBefore);
+  malformed.decks[0].cycle = value;
+  const raw = JSON.stringify(malformed);
+  assert.equal(cycleDeck.previewImport(raw), null);
+  assert.equal(cycleDeck.importJSON(raw), false);
+  assert.equal(cycleDeck.exportJSON(), cycleBefore);
+  assert.deepEqual(cycleStore.values, cycleSaved);
+}
+const unsafeHistory = JSON.parse(cycleBefore);
+unsafeHistory.decks[0].history[0].cycle = Number.MAX_SAFE_INTEGER + 1;
+assert.equal(cycleDeck.previewImport(JSON.stringify(unsafeHistory)), null);
+assert.equal(cycleDeck.importJSON(JSON.stringify(unsafeHistory)), false);
+assert.equal(cycleDeck.exportJSON(), cycleBefore);
+assert.deepEqual(cycleStore.values, cycleSaved);
+
+// Safe boundary imports, repeated resets, replay and reload retain history and pending state.
+for (const source of ['managed', 'legacy']) {
+  const boundaryStore = storage();
+  const boundaryWarnings = [];
+  const nearLimit = Number.MAX_SAFE_INTEGER - 1;
+  if (source === 'legacy') {
+    boundaryStore.setItem(legacy.key, JSON.stringify({
+      version: 1, cycle: nearLimit, history: [{ id: 'p01', cycle: nearLimit }], pending: { index: 0, mode: 'replay' }
+    }));
+  }
+  let boundary = managed.create({ storage: boundaryStore, random: () => 0, warn: (message) => boundaryWarnings.push(message) });
+  if (source === 'managed') {
+    const raw = JSON.parse(cycleBefore);
+    raw.decks[0].cycle = nearLimit;
+    raw.decks[0].history[0].cycle = nearLimit;
+    assert.ok(boundary.previewImport(JSON.stringify(raw)));
+    assert.ok(boundary.importJSON(JSON.stringify(raw)));
+  }
+  assert.equal(boundary.reset(), true);
+  assert.equal(boundary.snapshot().cycle, Number.MAX_SAFE_INTEGER);
+  assert.equal(boundary.snapshot().history.length, 1);
+  assert.equal(boundary.snapshot().pending, null);
+  assert.deepEqual(make(boundaryStore).configuration(), boundary.configuration());
+  assert.ok(boundary.draw());
+  boundary.dismiss();
+  assert.ok(boundary.replay(0));
+  const saved = { ...boundaryStore.values };
+  const beforeReset = boundary.exportJSON();
+  for (let i = 0; i < 3; i += 1) {
+    assert.equal(boundary.reset(), false);
+    assert.equal(boundary.exportJSON(), beforeReset);
+    assert.deepEqual(boundaryStore.values, saved);
+    assert.deepEqual(make(boundaryStore).configuration(), boundary.configuration());
+  }
+  assert.match(boundaryWarnings[0], /cycle limit/);
+  const restored = make(storage());
+  assert.ok(restored.previewImport(beforeReset));
+  assert.ok(restored.importJSON(beforeReset));
+  assert.equal(restored.reset(), false);
+  assert.equal(restored.exportJSON(), beforeReset);
+}
+
+// The weaker legacy validator must not let unsafe cycles enter managed live state.
+for (const cycle of [Number.MAX_SAFE_INTEGER + 1, 1e100]) {
+  const raw = JSON.stringify({ version: 1, cycle, history: [{ id: 'p01', cycle }], pending: null });
+  const unsafeStore = storage({ [legacy.key]: raw, unrelated: 'preserved' });
+  const unsafe = make(unsafeStore);
+  assert.equal(unsafe.snapshot().cycle, 0);
+  assert.ok(managed.validate(unsafe.configuration()));
+  unsafe.draw();
+  unsafe.reset();
+  assert.deepEqual(unsafeStore.values, { [legacy.key]: raw, unrelated: 'preserved' });
+  assert.ok(unsafe.importJSON(cycleBefore));
+  assert.deepEqual(make(unsafeStore).configuration(), JSON.parse(cycleBefore));
+  assert.equal(unsafeStore.getItem(legacy.key), raw);
+}
+
+// Starter legacy counts are exact, including mixed snapshot histories and reset cycles.
+const countSource = make(storage());
+countSource.draw(); countSource.dismiss();
+countSource.draw(); countSource.dismiss();
+countSource.reset();
+countSource.draw(); countSource.dismiss();
+const countBackup = JSON.parse(countSource.exportJSON());
+countBackup.decks[0].history.forEach((entry) => { delete entry.board; });
+const countStore = storage();
+const countDestination = make(countStore);
+assert.ok(countDestination.previewImport(JSON.stringify(countBackup)));
+assert.ok(countDestination.importJSON(JSON.stringify(countBackup)));
+assert.deepEqual(make(countStore).configuration(), countBackup);
+assert.equal(countDestination.replay(1).remainingBefore, 24);
+countDestination.dismiss();
+assert.equal(countDestination.replay(2).remainingBefore, 25);
+countDestination.dismiss();
+const countsBefore = countDestination.exportJSON();
+const countsSaved = { ...countStore.values };
+for (const [index, remainingBefore] of [[0, 2], [0, 24], [1, 25], [1, 23], [2, 24]]) {
+  const malformed = JSON.parse(JSON.stringify(countBackup));
+  malformed.decks[0].history[index].remainingBefore = remainingBefore;
+  const raw = JSON.stringify(malformed);
+  assert.equal(countDestination.previewImport(raw), null);
+  assert.equal(countDestination.importJSON(raw), false);
+  assert.equal(countDestination.exportJSON(), countsBefore);
+  assert.deepEqual(countStore.values, countsSaved);
+}
+const mixedCounts = JSON.parse(countSource.exportJSON());
+delete mixedCounts.decks[0].history[1].board;
+mixedCounts.decks[0].history[1].remainingBefore = 25;
+assert.equal(countDestination.previewImport(JSON.stringify(mixedCounts)), null);
+assert.equal(countDestination.importJSON(JSON.stringify(mixedCounts)), false);
+assert.deepEqual(countStore.values, countsSaved);
+assert.ok(countDestination.reset());
+assert.deepEqual(make(countStore).configuration(), countDestination.configuration());
+
+// Custom counts cannot exceed allocated IDs less prior draws, but edits can increase counts.
+const edited = make(storage());
+edited.createDeck('Edited legacy');
+edited.savePrompt('', { category: 'Test', prompt: 'A', hint: 'A' });
+edited.draw(); edited.dismiss();
+edited.removePrompt('c1');
+for (const hint of ['B', 'C']) edited.savePrompt('', { category: 'Test', prompt: hint, hint });
+edited.draw(); edited.dismiss();
+edited.removePrompt('c3');
+const editedBackup = JSON.parse(edited.exportJSON());
+editedBackup.decks[1].history.forEach((entry) => { delete entry.board; });
+assert.deepEqual(editedBackup.decks[1].history.map((entry) => entry.remainingBefore), [1, 2]);
+assert.equal(editedBackup.decks[1].prompts.length, 1);
+const editedStore = storage();
+const editedDestination = make(editedStore);
+assert.ok(editedDestination.previewImport(JSON.stringify(editedBackup)));
+assert.ok(editedDestination.importJSON(JSON.stringify(editedBackup)));
+assert.deepEqual(make(editedStore).configuration(), editedBackup);
+const editedBefore = editedDestination.exportJSON();
+const editedSaved = { ...editedStore.values };
+for (const [index, remainingBefore] of [[0, 4], [1, 3]]) {
+  const malformed = JSON.parse(JSON.stringify(editedBackup));
+  malformed.decks[1].history[index].remainingBefore = remainingBefore;
+  const raw = JSON.stringify(malformed);
+  assert.equal(editedDestination.previewImport(raw), null);
+  assert.equal(editedDestination.importJSON(raw), false);
+  assert.equal(editedDestination.exportJSON(), editedBefore);
+  assert.deepEqual(editedStore.values, editedSaved);
+}
+const replaced = make(storage());
+replaced.createDeck('Replacement legacy');
+for (let i = 0; i < 27; i += 1) {
+  replaced.savePrompt('', { category: 'Test', prompt: 'Replacement ' + i, hint: 'R' });
+  replaced.draw(); replaced.dismiss();
+  replaced.removePrompt(replaced.snapshot().prompts[0].id);
+}
+const replacements = JSON.parse(replaced.exportJSON());
+replacements.decks[1].history.forEach((entry) => { delete entry.board; });
+assert.ok(managed.validate(replacements));
+assert.ok(editedDestination.importJSON(JSON.stringify(replacements)));
+assert.ok(editedDestination.reset());
+assert.deepEqual(make(editedStore).configuration(), editedDestination.configuration());
+
+console.log('PASS: migration, decks, prompt edits, replay, eligibility, backup, cycle boundaries and legacy counts.');

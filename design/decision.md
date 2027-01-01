@@ -12,6 +12,7 @@ Keep the 25 prompts and their board positions fixed. Store one versioned, produc
 
 - Append one immutable record per committed draw with its prompt ID and cycle number. The zero-based history index uniquely identifies the draw. Never truncate or reorder history on reset.
 - Store the current cycle number separately. A confirmed reset increments it even when the previous cycle was empty. Eligible prompts exclude only draws in the current cycle.
+- Cycle numbers must be non-negative safe integers. At `Number.MAX_SAFE_INTEGER`, reset is refused without changing pending state, history or storage; export remains available. Invalid managed data or legacy migration stays untouched in storage for recovery.
 - Store either null or a pending reference containing the history index and mode (draw or replay). The referenced record supplies the original cycle. For entry i, mark only entries before i in that cycle as used. Show 25 minus that number during the highlight, then reveal entry i. The live board after dismissal always reflects the current cycle.
 
 | Event | Persisted outcome |
@@ -30,6 +31,8 @@ Validate version, schema, known prompt IDs, nondecreasing nonnegative integer cy
 **Regression scenario for implementation.** Draw A then B in cycle 0. Reset early and draw B again in cycle 1. Replay index 1 and reload. Expect B with A previously used and 24 available before selection. Dismiss and replay index 2. Expect B with 25 originally available. Neither replay changes the live count of 24. Cancel a reset during replay and reload to verify the same entry. Confirm reset and reload to verify no reveal, 25 available and default replay targeting index 2.
 
 ### Presentation
+
+Pre-snapshot deck backups remain usable: replay reconstructs tiles from current enabled prompts and the saved winner, with prior same-cycle draws marked used. Original order and removed non-winning tiles cannot be recovered without a snapshot. Starter `remainingBefore` must equal 25 minus preceding same-cycle draws. For edited custom decks, enforce 1–25 and no more than all allocated custom prompt IDs minus preceding same-cycle draws. Current prompt counts and later draws cannot establish an exact historical count: prompts may have been added, disabled or removed. This allocation bound is conservative because IDs are shared across custom decks; stored boards still require exact available counts and consistent used flags.
 
 Use midnight (#0A0A12), violet (#7C3AED), pink (#EC4899) and cyan (#22D3EE). Tilt the cyan selection. Place the supplied Made by Benevolent Mischief badge below the draw action on the board. Hide it for capture and replay to keep clips watermark-free. Pair colour with shape and a spoken result. Use native buttons, Enter/Space, visible focus and a live region. Hold the reveal until dismissal. In capture mode hide controls inside the crop, tap to restore them and support Escape. Replay reconstructs the prior board and lands on the saved ID without sampling again.
 
