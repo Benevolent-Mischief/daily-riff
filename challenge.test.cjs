@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const vm = require('node:vm');
 const deckModule = require('./docs/deck.js');
 const challengeModule = require('./docs/challenge.js');
 
@@ -148,5 +149,51 @@ assert.match(html, /<form id='challenge-date-form'><\/form>/);
 assert.match(html, /<input id='challenge-name' maxlength='120'/);
 assert.match(html, /<input id='challenge-title' maxlength='120'/);
 assert.doesNotMatch(html, /<button[^>]*formnovalidate[^>]*>Save settings/);
+assert.match(html, /<div id='challenge-summary' hidden><p id='challenge-count'><\/p><\/div>\s*<button id='challenge-today'/);
+assert.match(html, /\.playing [^{]*\.challenge-board\s*\{\s*display:\s*none;/);
+
+function challengeUI(storage, today) {
+  const elements = {};
+  const listeners = {};
+  function element(id) {
+    if (!elements[id]) {
+      elements[id] = {
+        hidden: false, disabled: false, checked: false, value: '', textContent: '',
+        addEventListener(type, listener) { this[type] = listener; },
+        showModal() {}, close() {}
+      };
+    }
+    return elements[id];
+  }
+  const api = { ...challengeModule, today: () => today };
+  vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname, 'docs/challenge-ui.js'), 'utf8'), {
+    window: {
+      DailyRiffChallenge: api, DailyRiffDeck: deckModule, localStorage: storage,
+      addEventListener(type, listener) { listeners[type] = listener; }
+    },
+    document: { getElementById: element, addEventListener() {} },
+    setInterval() {}
+  });
+  return { element, listeners };
+}
+const uiStorage = memoryStorage();
+const ui = challengeUI(uiStorage, '2027-06-01');
+assert.equal(ui.element('challenge-summary').hidden, true);
+assert.equal(ui.element('challenge-today').disabled, false);
+ui.element('challenge-today').click();
+assert.equal(ui.element('challenge-today').disabled, true);
+assert.deepEqual(create(uiStorage).snapshot().published, ['2027-06-01']);
+ui.element('challenge-show').checked = true;
+ui.element('challenge-form').submit({ preventDefault() {} });
+assert.equal(ui.element('challenge-summary').hidden, false);
+assert.equal(ui.element('challenge-today').disabled, true);
+const nextDay = challengeUI(uiStorage, '2027-06-02');
+assert.equal(nextDay.element('challenge-summary').hidden, false);
+assert.equal(nextDay.element('challenge-today').disabled, false);
+nextDay.element('challenge-today').click();
+assert.deepEqual(create(uiStorage).snapshot().published, ['2027-06-01', '2027-06-02']);
+ui.listeners.storage({ storageArea: uiStorage, key: deckModule.key + '.challenge.v1.date.2027-06-02' });
+assert.match(ui.element('challenge-count').textContent, /2 days published/);
+assert.equal(challengeUI(uiStorage, '2028-01-01').element('challenge-today').disabled, true);
 
 console.log('PASS: Perth dates, boundaries, publication corrections, persistence, deck independence and storage failures.');
