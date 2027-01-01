@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const deckModule = require('./docs/deck.js');
+const managedDeckModule = require('./docs/decks.js');
 const challengeModule = require('./docs/challenge.js');
 
 function memoryStorage() {
@@ -58,6 +59,30 @@ const deckBefore = storage.getItem(deckModule.key);
 challenge.mark('2027-06-01', true);
 challenge.personalise('', '', false);
 assert.equal(storage.getItem(deckModule.key), deckBefore);
+
+const integratedStorage = memoryStorage();
+const integratedChallenge = create(integratedStorage);
+integratedChallenge.personalise('Creator', 'Challenge', true);
+integratedChallenge.mark('2027-01-01', true);
+integratedChallenge.mark('2027-01-02', true);
+integratedChallenge.mark('2027-01-01', false);
+const expectedChallenge = create(integratedStorage).snapshot();
+assert.deepEqual(expectedChallenge, {
+  version: 1, name: 'Creator', title: 'Challenge', showCounter: true, published: ['2027-01-02']
+});
+const managedDeck = managedDeckModule.create({ storage: integratedStorage, random: () => 0 });
+assert.ok(managedDeck.createDeck('Music'));
+assert.ok(managedDeck.savePrompt('', { category: 'Music', prompt: 'A prompt', hint: 'Music' }));
+['draw', 'dismiss', 'replay', 'dismiss', 'reset'].forEach(operation => {
+  assert.ok(managedDeck[operation]());
+  assert.deepEqual(create(integratedStorage).snapshot(), expectedChallenge);
+});
+const managedBackup = managedDeck.exportJSON();
+assert.deepEqual(Object.keys(JSON.parse(managedBackup)), ['version', 'active', 'nextDeck', 'nextPrompt', 'decks']);
+assert.ok(managedDeck.previewImport(managedBackup));
+assert.ok(managedDeck.importJSON(managedBackup));
+assert.deepEqual(create(integratedStorage).snapshot(), expectedChallenge);
+assert.deepEqual(managedDeckModule.create({ storage: integratedStorage }).configuration(), JSON.parse(managedBackup));
 
 const warnings = [];
 const unreadable = { getItem() { throw Error('read'); }, setItem() { throw Error('must not write'); } };
