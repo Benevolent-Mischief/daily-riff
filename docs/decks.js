@@ -63,7 +63,7 @@
           for (var b = 0; b < entry.board.length; b += 1) {
             var tile = entry.board[b];
             if (!keys(tile, ['id', 'hint', 'used']) || typeof tile.id !== 'string' || boardIds[tile.id] ||
-                !text(tile.hint, 10) || typeof tile.used !== 'boolean') return false;
+                !text(tile.hint, 10) || typeof tile.used !== 'boolean' || tile.used !== !!seen[entry.cycle + ':' + tile.id]) return false;
             if (deck.id === 'starter' ? !starter.some(function (item) { return item.id === tile.id; }) :
                 (!/^c[1-9]\d*$/.test(tile.id) || Number(tile.id.slice(1)) >= data.nextPrompt)) return false;
             boardIds[tile.id] = true;

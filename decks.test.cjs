@@ -191,4 +191,56 @@ assert.ok(oldBackupDeck.importJSON(JSON.stringify(older)));
 assert.equal(oldBackupDeck.boardAt(1), null);
 assert.equal(oldBackupDeck.recordAt(1).prompt, 'B');
 
+// Snapshot flags must agree with earlier draws, even when counts have been adjusted.
+const integrityDeck = make(storage());
+integrityDeck.createDeck('Integrity');
+for (const hint of ['A', 'B', 'C', 'D']) integrityDeck.savePrompt('', { category: 'Test', prompt: hint, hint });
+integrityDeck.draw();
+integrityDeck.dismiss();
+integrityDeck.savePrompt('c1', { category: 'Edited', prompt: 'Edited A', hint: 'New' });
+integrityDeck.enablePrompt('c2', false);
+integrityDeck.draw();
+integrityDeck.dismiss();
+integrityDeck.removePrompt('c1');
+integrityDeck.enablePrompt('c2', true);
+integrityDeck.draw();
+integrityDeck.dismiss();
+integrityDeck.reset();
+integrityDeck.draw();
+integrityDeck.dismiss();
+const integrityBackup = JSON.parse(integrityDeck.exportJSON());
+assert.ok(managed.validate(integrityBackup));
+const integrityStore = storage();
+const integrityDestination = make(integrityStore);
+assert.ok(integrityDestination.importJSON(JSON.stringify(integrityBackup)));
+const integritySaved = integrityStore.getItem(managed.key);
+const integrityBefore = integrityDestination.exportJSON();
+for (const [historyIndex, tileId, used, remainingChange] of [
+  [0, 'c2', true, -1],
+  [1, 'c1', false, 1],
+  [1, 'c4', true, -1],
+  [2, 'c3', false, 1],
+  [3, 'c3', true, -1]
+]) {
+  const malformed = JSON.parse(JSON.stringify(integrityBackup));
+  const entry = malformed.decks[1].history[historyIndex];
+  entry.board.find((tile) => tile.id === tileId).used = used;
+  entry.remainingBefore += remainingChange;
+  const raw = JSON.stringify(malformed);
+  assert.equal(integrityDestination.previewImport(raw), null);
+  assert.equal(integrityDestination.importJSON(raw), false);
+  assert.equal(integrityStore.getItem(managed.key), integritySaved);
+  assert.equal(integrityDestination.exportJSON(), integrityBefore);
+}
+const mixedHistory = JSON.parse(JSON.stringify(integrityBackup));
+delete mixedHistory.decks[1].history[0].board;
+assert.ok(integrityDestination.previewImport(JSON.stringify(mixedHistory)));
+assert.ok(integrityDestination.importJSON(JSON.stringify(mixedHistory)));
+mixedHistory.decks[1].history[1].board.find((tile) => tile.id === 'c1').used = false;
+mixedHistory.decks[1].history[1].remainingBefore += 1;
+const mixedSaved = integrityStore.getItem(managed.key);
+assert.equal(integrityDestination.previewImport(JSON.stringify(mixedHistory)), null);
+assert.equal(integrityDestination.importJSON(JSON.stringify(mixedHistory)), false);
+assert.equal(integrityStore.getItem(managed.key), mixedSaved);
+
 console.log('PASS: migration, decks, prompt edits, replay, eligibility, backup and invalid data.');
