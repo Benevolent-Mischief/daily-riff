@@ -1,0 +1,85 @@
+name: Daily Riff Pages preview (inactive example)
+
+on:
+  workflow_dispatch:
+    inputs:
+      develop_sha:
+        description: 'Owner-approved full 40-character develop head SHA'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-riff-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the selected production revision
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main-source
+          persist-credentials: false
+      - name: Check out develop source without executing it
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+          path: develop-source
+          persist-credentials: false
+      - name: Verify approved revisions are current branch heads
+        env:
+          APPROVED_DEVELOP_SHA: ${{ inputs.develop_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED_DEVELOP_SHA" =~ ^[0-9a-fA-F]{40}$ ]]
+          test "$(git -C main-source rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C develop-source rev-parse HEAD)" = "$APPROVED_DEVELOP_SHA"
+      - name: Assemble static artifact from explicit app assets
+        run: node main-source/preview/build.cjs main-source develop-source _site
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Recheck branch heads immediately before deployment
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main-source
+          persist-credentials: false
+      - name: Recheck the approved develop head without executing it
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+          path: develop-source
+          persist-credentials: false
+      - name: Check artifact revisions against current heads
+        env:
+          APPROVED_DEVELOP_SHA: ${{ inputs.develop_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git -C main-source rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C develop-source rev-parse HEAD)" = "$APPROVED_DEVELOP_SHA"
+      - name: Deploy reviewed Pages artifact
+        id: deployment
+        uses: actions/deploy-pages@v4
