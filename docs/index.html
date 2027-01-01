@@ -24,16 +24,17 @@
     .logo b { color: var(--cyan); }
     .deck-label { margin: 4cqw 4% 2cqw; text-align: left; font-size: 3.6cqw; }
     .grid { margin-inline: 4%; display: grid; grid-template-columns: repeat(5, 1fr); gap: 1.25cqw; }
-    .cell { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; border-radius: 3cqw; background: white; color: var(--ink); font-size: 3.75cqw; letter-spacing: -.16cqw; }
+    .cell { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; border-radius: 3cqw; background: white; color: var(--ink); font-size: 3.75cqw; letter-spacing: -.16cqw; overflow-wrap: anywhere; word-break: break-all; }
     .cell:nth-child(4n) { background: var(--pink); }
     .cell:nth-child(4n + 2) { background: var(--violet); color: white; }
     .cell.used { filter: saturate(.55); text-decoration: line-through; }
     .cell.selected { opacity: 1; filter: none; text-decoration: none; background: var(--cyan); color: var(--ink); transform: rotate(-7deg); outline: .7cqw solid white; outline-offset: .35cqw; position: relative; z-index: 1; }
-    .reveal { position: fixed; inset: 0; z-index: 2; display: grid; place-items: center; overflow: auto; background: radial-gradient(#0a0a1233 .8px, transparent 1px) 0 0 / 4px 4px, linear-gradient(170deg, var(--ink) 20%, #35136d 57%, var(--violet) 68%, var(--pink) 79%, var(--cyan) 93%); }
-    .reveal .scene { width: min(84%, 52dvh, 480px); }
-    .reveal .logo { position: fixed; top: max(12%, env(safe-area-inset-top)); left: 0; width: 100%; font-size: 7cqw; letter-spacing: -.4cqw; text-shadow: none; }
+    .reveal { position: fixed; inset: 0; z-index: 4; display: grid; justify-items: center; overflow: auto; padding: max(24px, env(safe-area-inset-top)) 0 max(24px, env(safe-area-inset-bottom)); background: radial-gradient(#0a0a1233 .8px, transparent 1px) 0 0 / 4px 4px, linear-gradient(170deg, var(--ink) 20%, #35136d 57%, var(--violet) 68%, var(--pink) 79%, var(--cyan) 93%); }
+    .reveal:focus-visible { outline-offset: -4px; }
+    .reveal .scene { width: min(84%, 52dvh, 480px); margin: auto; }
+    .reveal .logo { font-size: 7cqw; letter-spacing: -.4cqw; text-shadow: none; margin-bottom: 12cqw; }
     .reveal h2 { padding-inline: 5%; text-wrap: balance; font-size: 11cqw; line-height: .98; letter-spacing: -.72cqw; margin: 8cqw 0; overflow-wrap: anywhere; }
-    .reveal em { display: inline-block; background: var(--cyan); color: var(--ink); padding: 2cqw 5cqw; border-radius: 10cqw; transform: rotate(-6deg); font-size: 4cqw; }
+    .reveal em { display: inline-block; max-width: 90%; overflow-wrap: anywhere; background: var(--cyan); color: var(--ink); padding: 2cqw 5cqw; border-radius: 10cqw; transform: rotate(-6deg); font-size: 4cqw; }
     .reveal strong { width: fit-content; margin: auto; display: block; font-size: 18cqw; transform: rotate(12deg); }
     [hidden] { display: none !important; }
     button { color: white; background: var(--ink); font: inherit; cursor: pointer; }
@@ -47,7 +48,7 @@
     #capture { position: fixed; inset: 0; z-index: 3; width: 100%; height: 100%; border: none; background: transparent; }
     #capture:focus-visible { outline-offset: -4px; }
     #capture.pointer-reveal { outline: none; }
-    #tools { position: fixed; z-index: 4; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); max-width: 460px; margin: auto; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 10px; border-radius: 16px; background: #0a0a12f2; }
+    #tools { position: fixed; z-index: 5; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); max-width: 460px; margin: auto; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 10px; border-radius: 16px; background: #0a0a12f2; }
     .playing { position: fixed; inset: 0; z-index: 1; overflow: hidden; }
     .playing #board { width: min(100%, 480px, 72dvh); }
     .playing .controls, .playing .badge, .playing .deck-label, .playing #warning, .playing .challenge-board { display: none; }
@@ -70,6 +71,12 @@
     .challenge-form .check { display: flex; align-items: center; gap: 8px; }
     .challenge-form input[type=checkbox] { width: 22px; height: 22px; }
     #challenge-warning, #challenge-dialog-warning { color: #ffb6db; }
+    .manage-fields { display: grid; gap: 8px; margin: 12px 0; }
+    .manage-fields label { display: grid; gap: 4px; }
+    .manage-fields input, .manage-fields select { width: 100%; padding: 8px; font: inherit; }
+    .manage-list { display: grid; gap: 8px; }
+    .manage-item { border: 1px solid #918ba6; border-radius: 10px; padding: 10px; overflow-wrap: anywhere; }
+    .manage-item button { margin: 4px 4px 0 0; }
     @media (prefers-reduced-motion: no-preference) {
       .playing .cell { transition: transform 95ms; }
       .playing .selected { transform: rotate(-6deg) scale(1.13); box-shadow: 0 0 6cqw #22d3eeaa; }
@@ -108,10 +115,11 @@
       <button id='history-open' type='button'>History</button>
       <button id='reset-open' type='button'>Reset deck</button>
       <button id='challenge-open' type='button'>Challenge settings</button>
+      <button id='manage-open' type='button'>Manage decks</button>
     </div>
     <img class='badge' src='made-by.svg' alt='Made by Benevolent Mischief'>
   </section>
-  <section class='reveal' id='reveal' aria-label='Prompt reveal' hidden>
+  <section class='reveal' id='reveal' aria-label='Prompt reveal; scroll for more text, tap or press Enter to show controls' tabindex='0' hidden>
     <div class='scene'>
       <p class='logo'>The Daily Riff <b>✦</b></p>
       <em id='category'></em>
@@ -134,7 +142,7 @@
 </dialog>
 <dialog id='reset-dialog' aria-labelledby='reset-title'>
   <h2 id='reset-title'>Reset this deck?</h2>
-  <p>This starts a new cycle with all 25 prompts. Past draws stay in history.</p>
+  <p>This starts a new cycle with all enabled prompts. Past draws stay in history.</p>
   <div class='dialog-actions'><button type='button' data-close='reset-dialog'>Cancel</button><button id='reset-confirm' type='button'>Confirm reset</button></div>
 </dialog>
 <dialog id='challenge-dialog' aria-labelledby='challenge-heading'>
@@ -156,6 +164,8 @@
 <form id='challenge-date-form'></form>
 <script src='deck.js'></script>
 <script src='challenge.js'></script>
+<script src='decks.js'></script>
+<script src='manage-decks.js'></script>
 <script>
   (function () {
     'use strict';
@@ -175,7 +185,7 @@
     var historyDialog = byId('history-dialog');
     var resetDialog = byId('reset-dialog');
     var historyList = byId('history-list');
-    var cells = Array.prototype.slice.call(document.querySelectorAll('.cell'));
+    var cells = [];
     var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     var coarse = window.matchMedia('(pointer: coarse)');
     var stepTimer;
@@ -190,7 +200,37 @@
       warning.hidden = false;
     }
     try { storage = window.localStorage; } catch (error) { storage = null; }
-    var deck = window.DailyRiffDeck.create({ storage: storage, warn: showWarning });
+    var deck = window.DailyRiffDecks.create({ storage: storage, warn: showWarning, recovered: function () {
+      warnings = []; warning.textContent = ''; warning.hidden = true;
+    } });
+
+    function renderBoard(state) {
+      var grid = board.querySelector('.grid');
+      var items = state.prompts.filter(function (item) { return item.enabled; });
+      if (state.pending) {
+        var savedBoard = deck.boardAt(state.pending.index);
+        if (savedBoard) items = savedBoard;
+        else {
+          var historical = deck.recordAt(state.pending.index);
+          var index = items.findIndex(function (item) { return item.id === historical.id; });
+          if (index >= 0) items[index] = historical;
+          else {
+            if (items.length >= 25) items.pop();
+            items.push(historical);
+          }
+        }
+      }
+      grid.textContent = '';
+      cells = items.map(function (item) {
+        var cell = document.createElement('span');
+        cell.className = 'cell';
+        cell.dataset.id = item.id;
+        cell.textContent = item.hint;
+        grid.appendChild(cell);
+        return cell;
+      });
+      board.querySelector('.deck-label').textContent = state.name;
+    }
 
     function highlight(cell) {
       if (selected) selected.classList.remove('selected');
@@ -200,6 +240,7 @@
     function paint() {
       var state = deck.snapshot();
       var view = deck.view();
+      renderBoard(state);
       cells.forEach(function (cell) { cell.classList.toggle('used', view.used.indexOf(cell.dataset.id) !== -1); });
       byId('remaining').textContent = view.remaining + (state.pending ? ' prompts available before this draw' : ' prompts remaining this cycle');
       draw.disabled = !!state.pending || view.remaining === 0;
@@ -213,7 +254,6 @@
     function present(animate, pointer) {
       var pending = deck.snapshot().pending;
       var record = deck.recordAt(pending.index);
-      var winner = cells.filter(function (cell) { return cell.dataset.id === record.id; })[0];
       stop();
       highlight(null);
       category.textContent = '';
@@ -226,6 +266,7 @@
       capture.classList.toggle('pointer-reveal', pointer);
       back.textContent = pending.mode === 'draw' ? 'Cancel draw' : 'Cancel replay';
       paint();
+      var winner = cells.filter(function (cell) { return cell.dataset.id === record.id; })[0];
       announcement.textContent = deck.view().remaining + ' prompts available before this draw';
       capture.focus({ preventScroll: true });
 
@@ -236,12 +277,15 @@
         prompt.textContent = record.prompt;
         board.hidden = true;
         reveal.hidden = false;
+        capture.hidden = true;
+        reveal.scrollTop = 0;
+        reveal.focus({ preventScroll: true });
         back.textContent = 'Return to board';
         announcement.textContent = winner.textContent + ': ' + record.prompt;
       }
       if (!animate || reducedMotion.matches) { finish(); return; }
       // Follow the same path on replay. Slow down before landing on the chosen tile.
-      var path = [0, 1, 7, 3, 9, 13, 19, 23, 22, 16, 10, 11, 12].map(function (index) { return cells[index]; }).filter(function (cell) { return cell !== winner; });
+      var path = [0, 1, 7, 3, 9, 13, 19, 23, 22, 16, 10, 11, 12].map(function (index) { return cells[index]; }).filter(function (cell) { return cell && cell !== winner; });
       var step = 0;
       function advance() {
         if (step === path.length) { highlight(winner); return; }
@@ -291,20 +335,27 @@
     draw.addEventListener('click', function (event) { if (deck.draw()) present(true, event.detail > 0); });
     replay.addEventListener('click', function (event) { if (deck.replay()) present(true, event.detail > 0); });
     back.addEventListener('click', dismiss);
-    capture.addEventListener('click', function (event) {
+    function toggleTools(event) {
       tools.hidden = !tools.hidden;
       if (!tools.hidden && event.detail === 0) back.focus({ preventScroll: true });
+    }
+    capture.addEventListener('click', toggleTools);
+    reveal.addEventListener('click', toggleTools);
+    reveal.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggleTools(event);
+      }
     });
     byId('history-open').addEventListener('click', function () { fillHistory(); historyDialog.showModal(); });
     byId('reset-open').addEventListener('click', function () { resetDialog.showModal(); });
     byId('reset-live').addEventListener('click', function () { resetDialog.showModal(); });
     byId('reset-confirm').addEventListener('click', function () {
       resetDialog.close();
-      deck.reset();
-      showBoard();
+      if (deck.reset()) showBoard();
     });
     resetDialog.addEventListener('close', function () {
-      if (deck.snapshot().pending) capture.focus({ preventScroll: true });
+      if (deck.snapshot().pending) (reveal.hidden ? capture : reveal).focus({ preventScroll: true });
     });
     document.querySelectorAll('[data-close]').forEach(function (button) {
       button.addEventListener('click', function () { byId(button.dataset.close).close(); });
@@ -317,6 +368,10 @@
       }
     });
 
+    window.DailyRiffManageDecks.init(deck, function () {
+      paint();
+      if (deck.snapshot().pending) present(false, coarse.matches);
+    });
     paint();
     if (deck.snapshot().pending) present(false, coarse.matches);
   }());
